@@ -42,12 +42,20 @@ cumulative_var <- cumsum(explained_var)
 cum_sq <- t(apply(shoe_pca$x^2, 1, cumsum))
 
 cat_colors <- c(
-  'Boots'    = '#E76F51',
-  'Sandals'  = '#2A9D8F',
-  'Shoes'    = '#457B9D',
-  'Slippers' = '#9B5DE5'
+  'Boots'    = '#D55E00',   # 색약인 사람도 구분하기 쉬운 색 (Okabe-Ito)
+  'Sandals'  = '#E69F00',
+  'Shoes'    = '#0072B2',
+  'Slippers' = '#CC79A7'
 )
-main_blue <- '#185FA5'
+main_color <- '#5B3A9E'
+
+# 모든 ggplot 그래프에 같은 스타일 (글자 크게, 제목 굵게, 잔선 없이)
+pca_theme <- theme_minimal(base_size = 15) +
+  theme(plot.title    = element_text(face = 'bold', size = 16),
+        plot.subtitle = element_text(color = 'grey40', size = 12),
+        axis.title    = element_text(color = 'grey30'),
+        panel.grid.minor = element_blank(),
+        legend.text   = element_text(size = 13))
 
 transform_labels <- c(flip  = 'Flip left-right',
                       shift = 'Shift 5 px right',
@@ -112,8 +120,8 @@ transform_shoe <- function(pixels, type) {
 # 64x64 사진 그리기 (P2의 plot(as.raster(...)) 방식)
 show_shoe <- function(pixels, title = '', highlight = FALSE) {
   plot(as.raster(matrix(pmin(pmax(pixels, 0), 1), 64, 64)))
-  if (highlight) rect(0, 0, 64, 64, border = main_blue, lwd = 4)
-  title(main = title, cex.main = 1.15, font.main = 1)
+  if (highlight) rect(0, 0, 64, 64, border = main_color, lwd = 4)
+  title(main = title, cex.main = 1.35, font.main = 2, col.main = '#222222')
 }
 
 # 그림 사이의 +, = 기호
@@ -168,27 +176,36 @@ metric_card <- function(label, value) {
 # 2. UI
 # ---------------------------------------------------------------------
 pca_css <- "
-.pca-page { max-width: 1150px; margin: 0 auto; padding: 8px 0 40px; }
-.pca-sec { border: 1px solid #e3e3e3; border-radius: 12px; padding: 20px 24px; margin-bottom: 16px; background: #fff; }
-.pca-hero h2 { font-weight: 600; margin-bottom: 6px; }
-.pca-num { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; background: #E6F1FB; color: #0C447C;
-           font-size: 15px; font-weight: 600; align-items: center; justify-content: center; margin-right: 10px; }
-.pca-sub { color: #666; margin-bottom: 12px; }
-.pca-say { background: #E6F1FB; color: #0C447C; border-radius: 8px; padding: 10px 14px; margin-top: 12px; }
-.pca-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
-.pca-step { background: #f4f4f2; border-radius: 8px; padding: 10px 12px; }
+.pca-page { max-width: 1150px; margin: 0 auto; padding: 12px 0 48px; font-size: 16px; line-height: 1.65; color: #222; }
+.pca-sec { border: 1px solid #e4e6ea; border-radius: 14px; padding: 24px 28px; margin-bottom: 20px; background: #fff;
+           box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+.pca-sec h4 { font-size: 1.4rem; font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; }
+.pca-sec h5 { font-size: 1.05rem; font-weight: 600; color: #333; }
+.pca-hero { background: #F6F3FC; border-color: #E4DAF4; }
+.pca-hero h2 { font-size: 2.1rem; font-weight: 800; margin-bottom: 6px; }
+.pca-hero p { font-size: 1.1rem; color: #333; max-width: 850px; }
+.pca-num { display: inline-flex; flex: none; width: 30px; height: 30px; border-radius: 50%; background: #5B3A9E; color: #fff;
+           font-size: 15px; font-weight: 700; align-items: center; justify-content: center; margin-right: 10px; }
+.pca-sub { color: #555; font-size: 15px; margin-bottom: 14px; }
+.pca-say { background: #F4F0FB; color: #3A2470; border-left: 4px solid #5B3A9E; border-radius: 0; padding: 12px 16px;
+           margin-top: 16px; font-size: 15.5px; }
+.pca-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+.pca-step { background: #fff; border: 1px solid #E4DAF4; border-radius: 10px; padding: 12px 14px; font-weight: 600;
+            display: flex; align-items: center; }
 .pca-row { display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; }
 .pca-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.pca-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.pca-map { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }
-.pca-metric { background: #f4f4f2; border-radius: 8px; padding: 10px 14px; }
-.pca-metric-label { font-size: 13px; color: #666; }
-.pca-metric-value { font-size: 24px; font-weight: 600; }
+.pca-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.pca-map { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start; }
+.pca-metric { background: #F5F6F8; border-radius: 10px; padding: 12px 16px; }
+.pca-metric-label { font-size: 14px; color: #555; }
+.pca-metric-value { font-size: 28px; font-weight: 800; color: #5B3A9E; }
+.pca-page ol li { margin-bottom: 8px; font-size: 16.5px; }
 .pca-pills .shiny-options-group { display: flex; gap: 8px; flex-wrap: wrap; }
 .pca-pills label.radio-inline { padding: 0; margin: 0; }
 .pca-pills input[type=radio] { position: absolute; opacity: 0; }
-.pca-pills input[type=radio] + span { display: inline-block; padding: 6px 16px; border: 1px solid #ccc; border-radius: 999px; cursor: pointer; }
-.pca-pills input[type=radio]:checked + span { background: #185FA5; color: #fff; border-color: #185FA5; }
+.pca-pills input[type=radio] + span { display: inline-block; padding: 7px 18px; border: 1px solid #c9cfd8; border-radius: 999px;
+                                      cursor: pointer; font-weight: 600; }
+.pca-pills input[type=radio]:checked + span { background: #5B3A9E; color: #fff; border-color: #5B3A9E; }
 "
 
 # 섹션 틀: 번호 + 제목 + 설명 + 내용
@@ -472,7 +489,7 @@ pca_server <- function(input, output, session) {
       scale_fill_manual(values = cat_colors) +
       coord_flip() +
       labs(x = NULL, y = paste0('PC', j, ' score')) +
-      theme_minimal(base_size = 13)
+      pca_theme
   }) |> bindCache(input$pca_pc)
 
   output$pca_pc_say <- renderText({
@@ -496,7 +513,7 @@ pca_server <- function(input, output, session) {
                  shape = 23, fill = '#FFD43B', color = 'black', stroke = 1.2, size = 6) +
       scale_color_manual(values = cat_colors) +
       labs(x = 'PC1', y = 'PC2', color = NULL) +
-      theme_minimal(base_size = 13) +
+      pca_theme +
       theme(legend.position = 'top')
   })
 
@@ -539,11 +556,11 @@ pca_server <- function(input, output, session) {
     pcs <- data.frame(variance = results$pc_var[1:2], label = c('PC1', 'PC2'))
     ggplot(df, aes(x = variance)) +
       geom_histogram(bins = 20, fill = 'grey70') +
-      geom_vline(data = pcs, aes(xintercept = variance), color = main_blue, linewidth = 1) +
+      geom_vline(data = pcs, aes(xintercept = variance), color = main_color, linewidth = 1) +
       geom_text(data = pcs, aes(x = variance, y = Inf, label = label),
-                color = main_blue, vjust = 1.5, hjust = -0.2) +
+                color = main_color, vjust = 1.5, hjust = -0.2) +
       labs(x = 'Variance of the shoes along a direction', y = 'Number of random directions') +
-      theme_minimal(base_size = 13)
+      pca_theme
   })
 
   output$pca_random_say <- renderText({
@@ -568,10 +585,10 @@ pca_server <- function(input, output, session) {
     df <- data.frame(K = 1:K_max, kept = cumulative_var[1:K_max] * 100)
     ggplot(df, aes(x = K, y = kept)) +
       geom_hline(yintercept = c(80, 90), linetype = 'dotted', color = 'grey50') +
-      geom_line(color = main_blue, linewidth = 1) +
+      geom_line(color = main_color, linewidth = 1) +
       geom_vline(xintercept = K(), linetype = 'dashed') +
       labs(title = 'Variance kept', x = 'K', y = '%') +
-      theme_minimal(base_size = 13)
+      pca_theme
   })
 
   output$pca_error_plot <- renderPlot({
@@ -579,12 +596,12 @@ pca_server <- function(input, output, session) {
     dot_df  <- data.frame(K = results$K_grid, error = results$rebuild_err * 100)
     ggplot() +
       geom_line(data = line_df, aes(x = K, y = left_out), color = 'grey60', linewidth = 1) +
-      geom_point(data = dot_df, aes(x = K, y = error), color = main_blue, size = 2.5) +
+      geom_point(data = dot_df, aes(x = K, y = error), color = main_color, size = 2.5) +
       geom_vline(xintercept = K(), linetype = 'dashed') +
       labs(title = 'Rebuild error',
            subtitle = 'dots: measured on rebuilt photos\nline: 100% - variance kept',
            x = 'K', y = '% of total') +
-      theme_minimal(base_size = 13)
+      pca_theme
   })
 
   output$pca_rate_plot <- renderPlot({
@@ -593,11 +610,11 @@ pca_server <- function(input, output, session) {
       geom_hline(yintercept = results$pixel_rate * 100, linetype = 'dotted') +
       annotate('text', x = K_max, y = results$pixel_rate * 100, label = 'all pixels',
                hjust = 1, vjust = -0.5, size = 3.8) +
-      geom_line(color = main_blue, linewidth = 1) +
-      geom_point(color = main_blue, size = 2) +
+      geom_line(color = main_color, linewidth = 1) +
+      geom_point(color = main_color, size = 2) +
       geom_vline(xintercept = K(), linetype = 'dashed') +
       labs(title = 'Best match same category', x = 'K', y = '%') +
-      theme_minimal(base_size = 13)
+      pca_theme
   })
 
   output$pca_k_say <- renderText({
