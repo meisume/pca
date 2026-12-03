@@ -152,23 +152,12 @@ if (file.exists('selfcheck/labels.csv')) {
   selfcheck$pixels <- lapply(file.path('selfcheck', selfcheck$photo), photo_to_pixels)
 }
 
-# 섹션 7: 임의의 방향 하나에 투영한 값
-random_proj <- local({
-  set.seed(123)
-  v <- rnorm(n_pixels)
-  v <- v / sqrt(sum(v^2))
-  X <- matrix(as.integer(shoe_images), nrow = n_shoes) / 255
-  as.vector(X %*% v) - sum(shoe_pca$center * v)
-})
-direction_names <- c('A random direction', 'PC2', 'PC1')
+# 섹션 7: PC1, PC2, PC3 방향의 점수
+direction_names <- c('PC3', 'PC2', 'PC1')
 strip_df <- data.frame(direction = factor(rep(direction_names, each = n_shoes), levels = direction_names),
-                       value = c(random_proj, shoe_pca$x[, 2], shoe_pca$x[, 1]))
+                       value = c(shoe_pca$x[, 3], shoe_pca$x[, 2], shoe_pca$x[, 1]))
 strip_var <- tapply(strip_df$value, strip_df$direction, var)
 
-# 섹션 6: PC1~PC3 카테고리별 점수
-box_df <- data.frame(score = c(shoe_pca$x[, 1:3]),
-                     PC = rep(paste0('PC', 1:3), each = n_shoes),
-                     Category = rep(shoes_meta$category, 3))
 
 
 # ---------------------------------------------------------------------
@@ -300,11 +289,11 @@ pca_ui <- nav_panel(
       'An eigenshoe is one typical way shoes differ from the average shoe. White = brighter, black = darker, gray = no change.',
       plotOutput('pca_eigen_plot', height = '190px'),
       div(class = 'pca-grid3',
-          pca_formula('$$\\mathbf{x}_i - \\bar{\\mathbf{x}}$$', '1. subtract the average'),
+          pca_formula('$$\\mathbf{x}_i - \\bar{\\mathbf{x}}$$', '1. each shoe minus the average shoe (P2 Step 2)'),
           pca_formula('$$S = \\tfrac{1}{n-1} \\sum_i (\\mathbf{x}_i - \\bar{\\mathbf{x}})(\\mathbf{x}_i - \\bar{\\mathbf{x}})^\\top$$',
-                      '2. covariance matrix (4096 x 4096)'),
+                      '2. which pixels get brighter or darker together'),
           pca_formula('$$S\\,\\mathbf{v}_j = \\lambda_j \\mathbf{v}_j$$',
-                      '3. eigenvector v_j = eigenshoe j, eigenvalue = its variance')),
+                      '3. v_1, v_2, v_3 = the three pictures above; lambda = the % on each')),
       pca_say('pca_eigen_say')
     ),
 
@@ -312,10 +301,10 @@ pca_ui <- nav_panel(
     pca_section(
       4, 'From photo to scores', NULL,
       pca_formula('$$\\text{score}_j = (\\mathbf{x} - \\bar{\\mathbf{x}}) \\cdot \\mathbf{v}_j$$',
-                  'multiply pixel by pixel, then add up (inner product)'),
+                  'the pictures below: (your shoe - average) x eigenshoe 1, pixel by pixel, then add up = score 1'),
       plotOutput('pca_inner_plot', height = '200px'),
       pca_formula('$$\\hat{\\mathbf{x}} = \\bar{\\mathbf{x}} + \\textstyle\\sum_{j=1}^{K} \\text{score}_j \\, \\mathbf{v}_j$$',
-                  'put the scores back together to rebuild the shoe'),
+                  'the pictures below: average + each score x its eigenshoe = rebuilt shoe, compare it with yours'),
       plotOutput('pca_decomp_plot', height = '200px'),
       pca_say('pca_decomp_say')
     ),
@@ -324,7 +313,7 @@ pca_ui <- nav_panel(
     pca_section(
       5, 'Finding the best match', NULL,
       pca_formula('$$d = \\sqrt{\\textstyle\\sum_{j=1}^{K} \\left(\\text{score}_j^{\\,\\text{you}} - \\text{score}_j^{\\,\\text{shoe}}\\right)^2}$$',
-                  'difference on each PC, squared, added over K PCs, square root = straight-line distance'),
+                  'in the bar chart: the gap between the black bar and another bar on each PC is one (score difference). Small gaps on every PC = small d = best match'),
       div(class = 'pca-grid2',
           div(h5('Scores on the first 10 PCs'), plotOutput('pca_dist_bars', height = '300px')),
           div(h5('PC1 and PC2 only (click a dot)'),
@@ -333,26 +322,18 @@ pca_ui <- nav_panel(
       pca_say('pca_dist_say')
     ),
 
-    # ---- 6 (PC 의미 + 신발 디자인) ----
+    # ---- 6 ----
     pca_section(
-      6, 'What each PC means',
-      'Start from the average shoe and move one slider. The small pictures show the shoe at -2 SD and +2 SD.',
-      div(class = 'pca-design',
-          div(lapply(1:3, function(j) {
-                div(div(class = 'pca-design-label',
-                        paste0('PC', j, ': ', pc_names[j], ' (', round(explained_var[j] * 100, 1), '%)')),
-                    div(class = 'pca-design-ctrl',
-                        plotOutput(paste0('pca_design_lo_', j), height = '64px', width = '64px'),
-                        sliderInput(paste0('pca_design_', j), NULL, min = -3, max = 3, value = 0,
-                                    step = 0.1, ticks = FALSE, width = '100%'),
-                        plotOutput(paste0('pca_design_hi_', j), height = '64px', width = '64px')))
-              }),
-              div(class = 'pca-design-btns',
-                  actionButton('pca_design_reset', 'Reset to average', class = 'btn-sm'),
-                  actionButton('pca_design_mine', 'Start from my shoe', class = 'btn-sm'))),
-          div(plotOutput('pca_design_plot', height = '190px'),
-              plotOutput('pca_pc_box', height = '200px'))),
-      pca_say('pca_design_say'),
+      6, 'What does each PC mean?',
+      'Start from the average shoe and move along one PC, from -2 to +2 standard deviations.',
+      div(class = 'pca-pills',
+          radioButtons('pca_pc', NULL, inline = TRUE,
+                       choiceNames = paste0('PC', 1:3, ' (', round(explained_var[1:3] * 100, 1), '%)'),
+                       choiceValues = 1:3)),
+      plotOutput('pca_morph_plot', height = '190px'),
+      div(class = 'pca-grid2',
+          plotOutput('pca_pc_box', height = '230px'),
+          pca_say('pca_pc_say')),
       div(class = 'pca-note',
           strong('A PC is not one clean feature. '),
           'PCA looks for the largest pixel variance, not for height or width. ',
@@ -363,7 +344,7 @@ pca_ui <- nav_panel(
     # ---- 7 ----
     pca_section(
       7, 'Why PC1 comes first',
-      'Each dot is a shoe, placed by its score along one direction.',
+      'Each dot is a shoe, placed by its score on that PC.',
       plotOutput('pca_strip_plot', height = '260px'),
       pca_say('pca_strip_say')
     ),
@@ -397,6 +378,27 @@ pca_ui <- nav_panel(
       plotOutput('pca_robust_plot', height = '230px'),
       uiOutput('pca_robust_cards'),
       pca_say('pca_robust_say')
+    ),
+
+    # ---- 11 ----
+    pca_section(
+      11, 'Design your own shoe',
+      'Start from the average shoe and move the sliders. The small pictures show each PC at -2 SD and +2 SD.',
+      div(class = 'pca-design',
+          div(lapply(1:3, function(j) {
+                div(div(class = 'pca-design-label',
+                        paste0('PC', j, ': ', pc_names[j], ' (', round(explained_var[j] * 100, 1), '%)')),
+                    div(class = 'pca-design-ctrl',
+                        plotOutput(paste0('pca_design_lo_', j), height = '64px', width = '64px'),
+                        sliderInput(paste0('pca_design_', j), NULL, min = -3, max = 3, value = 0,
+                                    step = 0.1, ticks = FALSE, width = '100%'),
+                        plotOutput(paste0('pca_design_hi_', j), height = '64px', width = '64px')))
+              }),
+              div(class = 'pca-design-btns',
+                  actionButton('pca_design_reset', 'Reset to average', class = 'btn-sm'),
+                  actionButton('pca_design_mine', 'Start from my shoe', class = 'btn-sm'))),
+          plotOutput('pca_design_plot', height = '200px')),
+      pca_say('pca_design_say')
     ),
 
     pca_section(NULL, 'Takeaways', NULL, uiOutput('pca_takeaways'))
@@ -659,54 +661,35 @@ pca_server <- function(input, output, session) {
   })
 
 
-  # ================= 6. PC 의미 + 신발 디자인 =================
-  lapply(1:3, function(j) {
-    output[[paste0('pca_design_lo_', j)]] <- renderPlot({
-      par(mar = c(0, 0, 0, 0))
-      show_shoe(shoe_pca$center - 2 * shoe_pca$sdev[j] * shoe_pca$rotation[, j])
-    }) |> bindCache('lo', j)
-    output[[paste0('pca_design_hi_', j)]] <- renderPlot({
-      par(mar = c(0, 0, 0, 0))
-      show_shoe(shoe_pca$center + 2 * shoe_pca$sdev[j] * shoe_pca$rotation[, j])
-    }) |> bindCache('hi', j)
-  })
-
-  # 슬라이더(SD 단위) x 표준편차 = 점수. 효율: 끄는 동안은 기다렸다가 반영
-  design_scores <- debounce(reactive({
-    sapply(1:3, function(j) input[[paste0('pca_design_', j)]] * shoe_pca$sdev[j])
-  }), 300)
-
-  output$pca_design_plot <- renderPlot({
-    s <- design_scores()
-    m <- find_matches(s, n = 4)
-    par(mfrow = c(1, 5), mar = c(1, 1, 4, 1))
-    show_shoe(rebuild_shoe(s), 'Your design', highlight = TRUE)
-    for (i in 1:4) {
-      show_shoe(read_catalogue_shoe(m$id[i]), paste0('#', m$id[i], ' ', m$category[i], '\nd = ', round(m$distance[i], 2)))
+  # ================= 6. PC의 의미 =================
+  # 평균 + c x sd x 고유신발 (c = -2 ~ +2)
+  output$pca_morph_plot <- renderPlot({
+    j <- as.integer(input$pca_pc)
+    par(mfrow = c(1, 5), mar = c(1, 1, 3, 1))
+    for (c_val in c(-2, -1, 0, 1, 2)) {
+      show_shoe(shoe_pca$center + c_val * shoe_pca$sdev[j] * shoe_pca$rotation[, j],
+                if (c_val == 0) 'Average' else paste0(ifelse(c_val > 0, '+', ''), c_val, ' SD'))
     }
-  }) |> bindCache(round(design_scores(), 3))
+  }) |> bindCache(input$pca_pc)
 
+  # 카테고리별 점수. PC를 바꿔도 축 범위는 그대로 (PC끼리 퍼진 정도 비교)
   output$pca_pc_box <- renderPlot({
-    ggplot(box_df, aes(x = score, y = Category, fill = Category)) +
-      geom_boxplot(alpha = 0.8, show.legend = FALSE, outlier.size = 0.4) +
+    j <- as.integer(input$pca_pc)
+    df <- data.frame(score = shoe_pca$x[, j], Category = shoes_meta$category)
+    ggplot(df, aes(x = score, y = Category, fill = Category)) +
+      geom_boxplot(alpha = 0.8, show.legend = FALSE, outlier.size = 0.5) +
       scale_fill_manual(values = cat_colors) +
-      facet_wrap(~ PC, nrow = 1, scales = 'free_x') +
-      labs(x = 'Score', y = NULL) +
-      pca_theme + theme(axis.text.x = element_text(size = 10))
-  }) |> bindCache('box')
+      scale_x_continuous(breaks = seq(-15, 15, by = 5)) +
+      coord_cartesian(xlim = c(-15, 15)) +      # 모든 PC에서 같은 축 (-15 ~ 15): 상자 너비를 바로 비교
+      labs(x = paste0('PC', j, ' score'), y = NULL, title = paste0('PC', j, ' score by category')) +
+      pca_theme
+  }) |> bindCache(input$pca_pc)
 
-  observeEvent(input$pca_design_reset, {
-    for (j in 1:3) updateSliderInput(session, paste0('pca_design_', j), value = 0)
-  })
-  observeEvent(input$pca_design_mine, {
-    sd_units <- all_scores()[1:3] / shoe_pca$sdev[1:3]
-    for (j in 1:3) updateSliderInput(session, paste0('pca_design_', j), value = round(min(max(sd_units[j], -3), 3), 1))
-  })
-
-  output$pca_design_say <- renderText({
-    m <- find_matches(design_scores(), n = 1)
-    paste0('Each slider adds score x eigenshoe to the average (section 4). Your design is closest to #',
-           m$id, ' (', m$category, '). With only 3 scores it stays blurry. The boxes show which categories score high or low on each PC.')
+  output$pca_pc_say <- renderText({
+    j <- as.integer(input$pca_pc)
+    medians <- tapply(shoe_pca$x[, j], shoes_meta$category, median)
+    paste0('PC', j, ': ', pc_names[j], '. ', names(which.min(medians)), ' score lowest and ',
+           names(which.max(medians)), ' highest. Your shoe scores ', round(all_scores()[j], 1), '.')
   })
 
 
@@ -722,9 +705,9 @@ pca_server <- function(input, output, session) {
   }) |> bindCache('strip')
 
   output$pca_strip_say <- renderText({
-    paste0('From a random direction, all shoes land in about the same spot. Along PC1 they spread out the most (',
-           round(results$pc_var[1] / max(results$random_var)), ' times a random direction). ',
-           'This variance is the eigenvalue of PC1, so PCA puts PC1 first.')
+    paste0('Shoes spread out most along PC1, less along PC2, and less again along PC3. ',
+           'The spread (variance) is the eigenvalue of each PC, so PCA orders PCs from the largest variance down: ',
+           'PC1 is the direction where shoes differ the most.')
   })
 
 
@@ -854,6 +837,49 @@ pca_server <- function(input, output, session) {
   output$pca_robust_say <- renderText({
     'PCA compares pixel positions, not shapes. A small change to the photo can change the best match. Photos should look like the catalogue: white background, side view, toe pointing left.'
   })
+
+
+  # ================= 11. 신발 디자인하기 =================
+  lapply(1:3, function(j) {
+    output[[paste0('pca_design_lo_', j)]] <- renderPlot({
+      par(mar = c(0, 0, 0, 0))
+      show_shoe(shoe_pca$center - 2 * shoe_pca$sdev[j] * shoe_pca$rotation[, j])
+    }) |> bindCache('lo', j)
+    output[[paste0('pca_design_hi_', j)]] <- renderPlot({
+      par(mar = c(0, 0, 0, 0))
+      show_shoe(shoe_pca$center + 2 * shoe_pca$sdev[j] * shoe_pca$rotation[, j])
+    }) |> bindCache('hi', j)
+  })
+
+  # 슬라이더(SD 단위) x 표준편차 = 점수. 효율: 끄는 동안은 기다렸다가 반영
+  design_scores <- debounce(reactive({
+    sapply(1:3, function(j) input[[paste0('pca_design_', j)]] * shoe_pca$sdev[j])
+  }), 300)
+
+  output$pca_design_plot <- renderPlot({
+    s <- design_scores()
+    m <- find_matches(s, n = 4)
+    par(mfrow = c(1, 5), mar = c(1, 1, 4, 1))
+    show_shoe(rebuild_shoe(s), 'Your design', highlight = TRUE)
+    for (i in 1:4) {
+      show_shoe(read_catalogue_shoe(m$id[i]), paste0('#', m$id[i], ' ', m$category[i], '\nd = ', round(m$distance[i], 2)))
+    }
+  }) |> bindCache(round(design_scores(), 3))
+
+  observeEvent(input$pca_design_reset, {
+    for (j in 1:3) updateSliderInput(session, paste0('pca_design_', j), value = 0)
+  })
+  observeEvent(input$pca_design_mine, {
+    sd_units <- all_scores()[1:3] / shoe_pca$sdev[1:3]
+    for (j in 1:3) updateSliderInput(session, paste0('pca_design_', j), value = round(min(max(sd_units[j], -3), 3), 1))
+  })
+
+  output$pca_design_say <- renderText({
+    m <- find_matches(design_scores(), n = 1)
+    paste0('Each slider adds score x eigenshoe to the average, the same formula as section 4. ',
+           'Your design is closest to #', m$id, ' (', m$category, '). With only 3 scores it stays blurry, like K = 3 in section 9.')
+  })
+
 
 
   # ================= 결론 =================
