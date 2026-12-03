@@ -63,6 +63,11 @@ transform_labels <- c(flip  = 'Flip left-right',
                       shift = 'Shift 5 px right',
                       dark  = 'Make darker')
 
+# PC1~PC3 이름: 앱의 -2SD ~ +2SD 그림을 보고 우리가 붙인 해석 (PCA가 정한 이름이 아님)
+pc_names <- c('tall and light  <->  low and dark',
+              'low and flat  <->  tall with a dark top',
+              'dark ankle shoe  <->  light sneaker')
+
 # 신발 지도용 (고정된 값이라 한 번만 만듦)
 map_df <- data.frame(
   id = seq_len(n_shoes),
@@ -261,7 +266,10 @@ pca_css <- "
 .pca-design-label { font-weight: 700; font-size: 14px; margin-top: 8px; }
 .pca-design-ctrl { display: grid; grid-template-columns: 64px 1fr 64px; gap: 10px; align-items: center; }
 .pca-design-ctrl .form-group, .pca-design-ctrl .shiny-input-container { margin-bottom: 0; }
+.pca-design-ctrl .irs-min, .pca-design-ctrl .irs-max { display: none; }
+.pca-design-btns { display: flex; gap: 8px; margin-top: 8px; }
 .pca-design-ends { display: flex; justify-content: space-between; font-size: 12px; color: #777; width: 100%; padding: 0 12px; margin-bottom: 6px; }
+.pca-note { margin-top: 16px; padding: 12px 16px; background: #FFF8E6; border: 1px solid #F3E2B3; border-radius: 10px; color: #5C4813; font-size: 15px; }
 .pca-map { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start; }
 .pca-metric { background: #F5F6F8; border-radius: 10px; padding: 12px 16px; }
 .pca-metric-label { font-size: 14px; color: #555; }
@@ -425,7 +433,13 @@ pca_ui <- nav_panel(
       plotOutput('pca_morph_plot', height = '200px'),
       div(class = 'pca-grid2',
           plotOutput('pca_pc_box', height = '240px'),
-          pca_say('pca_pc_say'))
+          pca_say('pca_pc_say')),
+      div(class = 'pca-note',
+          strong('A PC is not one clean feature. '),
+          'PCA finds directions where pixel values vary the most; it does not look for features like height or width. ',
+          'Features that change together end up in the same PC: PC1 makes the shoe taller and lighter at the same time, ',
+          'not just taller. Later PCs must be at right angles to earlier ones, so they mix even more features. ',
+          'The names we give PCs are our interpretation of the pictures, not something PCA decides.')
     ),
 
     # ---- 7. 왜 PC1부터 ----
@@ -479,19 +493,19 @@ pca_ui <- nav_panel(
       div(class = 'pca-design',
           div(lapply(1:3, function(j) {
                 div(div(class = 'pca-design-label',
-                        paste0('PC', j, ' (', round(explained_var[j] * 100, 1), '% of variance)')),
+                        paste0('PC', j, ': ', pc_names[j], ' (', round(explained_var[j] * 100, 1), '%)')),
                     # 슬라이더 양 끝에 "끝까지 밀면 이렇게 된다" 그림 (-2 SD, +2 SD)
                     div(class = 'pca-design-ctrl',
                         plotOutput(paste0('pca_design_lo_', j), height = '64px', width = '64px'),
                         sliderInput(paste0('pca_design_', j), NULL,
-                                    min = -3, max = 3, value = 0, step = 0.1, width = '100%'),
+                                    min = -3, max = 3, value = 0, step = 0.1, ticks = FALSE, width = '100%'),
                         plotOutput(paste0('pca_design_hi_', j), height = '64px', width = '64px')),
                     div(class = 'pca-design-ends', span('-2 SD'), span('+2 SD')))
               }),
-              div(class = 'pca-row',
-                  actionButton('pca_design_reset', 'Reset to average'),
-                  actionButton('pca_design_mine', 'Start from my shoe'))),
-          plotOutput('pca_design_plot', height = '260px')),
+              div(class = 'pca-design-btns',
+                  actionButton('pca_design_reset', 'Reset to average', class = 'btn-sm'),
+                  actionButton('pca_design_mine', 'Start from my shoe', class = 'btn-sm'))),
+          plotOutput('pca_design_plot', height = '200px')),
       pca_say('pca_design_say')
     ),
 
@@ -854,7 +868,8 @@ pca_server <- function(input, output, session) {
            '% of all differences between shoes. ', low, ' have the lowest PC', j, ' scores and ',
            high, ' the highest, so the pictures above go from a ', tolower(sub('s$', '', low)),
            '-like shape (-2 SD) to a ', tolower(sub('s$', '', high)), '-like shape (+2 SD). ',
-           'Your shoe scores ', round(all_scores()[j], 1), ' on PC', j, '.')
+           'Your shoe scores ', round(all_scores()[j], 1), ' on PC', j, '.',
+           if (j <= 3) paste0(' Our reading of PC', j, ': ', pc_names[j], '.') else '')
   })
 
 
