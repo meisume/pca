@@ -63,6 +63,13 @@ transform_labels <- c(flip  = 'Flip left-right',
                       shift = 'Shift 5 px right',
                       dark  = 'Make darker')
 
+# 섹션 11: 각 PC를 움직이면 어느 카테고리 쪽으로 가는지 (카테고리별 점수 중앙값으로 자동 계산)
+pc_hints <- sapply(1:5, function(j) {
+  medians <- tapply(shoe_pca$x[, j], shoes_meta$category, median)
+  paste0('- side: more like ', tolower(names(which.min(medians))),
+         '   |   + side: more like ', tolower(names(which.max(medians))))
+})
+
 # 신발 지도용 (고정된 값이라 한 번만 만듦)
 map_df <- data.frame(
   id = seq_len(n_shoes),
@@ -257,6 +264,8 @@ pca_css <- "
 .pca-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 .pca-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .pca-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.pca-design { display: grid; grid-template-columns: 1fr 2fr; gap: 24px; align-items: start; }
+.pca-hint { font-size: 13px; color: #666; margin: -12px 0 10px; }
 .pca-map { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start; }
 .pca-metric { background: #F5F6F8; border-radius: 10px; padding: 12px 16px; }
 .pca-metric-label { font-size: 14px; color: #555; }
@@ -343,27 +352,47 @@ pca_ui <- nav_panel(
           numericInput('pca_k_num', 'or type K', value = rec_K, min = 1, max = K_max, width = '100%')),
       p(class = 'pca-sub',
         paste0('K = how many scores describe each shoe. More K keeps more detail, but also more noise. ',
-               'K = ', rec_K, ' finds matches about as well as any K. Details in section 7.'))
+               'K = ', rec_K, ' finds matches about as well as any K. Details in section 8.'))
     ),
 
     # ---- 2. 결과 ----
     pca_section(
-      2, 'Your most similar shoes', 'd = distance between scores (smaller = more similar, see section 4).',
+      2, 'Your most similar shoes', 'd = distance between scores (smaller = more similar, see section 5).',
       plotOutput('pca_matches_plot', height = '240px'),
       uiOutput('pca_badges'),
       uiOutput('pca_photo_check'),
       pca_say('pca_match_say')
     ),
 
-    # ---- 3. 사진 → 점수 (내적) ----
+    # ---- 3. eigenshoe란? (새로 추가) ----
     pca_section(
-      3, 'From photo to scores',
+      3, 'What is an eigenshoe, and how do we get it?',
+      paste0('An eigenshoe is a pattern of 4,096 pixel weights: one typical way in which shoes differ from the average shoe. ',
+             'White pixels get brighter and black pixels get darker when we move along it; gray means no change.'),
+      plotOutput('pca_eigen_plot', height = '210px'),
+      h5('How we compute them from the 2,000 catalogue photos'),
+      div(class = 'pca-grid3',
+          div(class = 'pca-metric',
+              div(class = 'pca-metric-label', 'Step 1. Subtract the average shoe'),
+              p('$$\\mathbf{x}_i - \\bar{\\mathbf{x}}, \\quad i = 1, \\dots, 2000$$')),
+          div(class = 'pca-metric',
+              div(class = 'pca-metric-label', 'Step 2. Covariance matrix (4096 x 4096)'),
+              p('$$S = \\frac{1}{n-1} \\sum_{i=1}^{n} (\\mathbf{x}_i - \\bar{\\mathbf{x}})(\\mathbf{x}_i - \\bar{\\mathbf{x}})^\\top$$')),
+          div(class = 'pca-metric',
+              div(class = 'pca-metric-label', 'Step 3. Eigenvectors of S'),
+              p('$$S\\,\\mathbf{v}_j = \\lambda_j \\mathbf{v}_j, \\quad \\lambda_1 \\ge \\lambda_2 \\ge \\dots$$'))),
+      pca_say('pca_eigen_say')
+    ),
+
+    # ---- 4. 사진 → 점수 (내적) ----
+    pca_section(
+      4, 'From photo to scores',
       'Each score is an inner product: subtract the average shoe, multiply pixel by pixel with an eigenshoe, and add everything up.',
       div(class = 'pca-formula',
           p('$$\\text{score}_j \\;=\\; (\\mathbf{x} - \\bar{\\mathbf{x}}) \\cdot \\mathbf{v}_j
               \\;=\\; \\sum_{p=1}^{4096} (x_p - \\bar{x}_p)\\, v_{jp}$$'),
           p(class = 'pca-sub', style = 'text-align:center; margin-top:-8px;',
-            'x = your shoe,  x-bar = average shoe,  v_j = eigenshoe j (gray = 0, white = +, black = -)')),
+            'x = your shoe,  x-bar = average shoe,  v_j = eigenshoe j (gray = 0, white = +, black = -). What eigenshoes are: section 3.')),
       plotOutput('pca_inner_plot', height = '220px'),
       div(class = 'pca-grid2',
           div(h5('Your first scores'), tableOutput('pca_scores_table')),
@@ -374,9 +403,9 @@ pca_ui <- nav_panel(
       pca_say('pca_decomp_say')
     ),
 
-    # ---- 4. 거리 ----
+    # ---- 5. 거리 ----
     pca_section(
-      4, 'How the best match is found',
+      5, 'How the best match is found',
       'We compare your K scores with the K scores of every catalogue shoe. The shoe with the smallest distance is the best match.',
       div(class = 'pca-formula',
           p('$$d(\\text{you}, \\text{shoe}) \\;=\\; \\sqrt{\\sum_{j=1}^{K} \\left(\\text{score}_j^{\\,\\text{you}} - \\text{score}_j^{\\,\\text{shoe}}\\right)^2}$$')),
@@ -389,9 +418,9 @@ pca_ui <- nav_panel(
       pca_say('pca_dist_say')
     ),
 
-    # ---- 5. PC의 의미 ----
+    # ---- 6. PC의 의미 ----
     pca_section(
-      5, 'What does each PC mean?',
+      6, 'What does each PC mean?',
       'Start from the average shoe and move along one PC, from -2 to +2 standard deviations.',
       div(class = 'pca-pills',
           radioButtons('pca_pc', NULL, inline = TRUE,
@@ -403,9 +432,9 @@ pca_ui <- nav_panel(
           pca_say('pca_pc_say'))
     ),
 
-    # ---- 6. 왜 PC1부터 ----
+    # ---- 7. 왜 PC1부터 ----
     pca_section(
-      6, 'Why does PCA start with PC1?',
+      7, 'Why does PCA start with PC1?',
       paste0('Each dot is one of the ', format(n_shoes, big.mark = ','),
              ' shoes. We look at all shoes from one direction and see how spread out they are.'),
       plotOutput('pca_strip_plot', height = '300px'),
@@ -414,9 +443,9 @@ pca_ui <- nav_panel(
           pca_say('pca_strip_say'))
     ),
 
-    # ---- 7. K 선택 ----
+    # ---- 8. K 선택 ----
     pca_section(
-      7, 'How many PCs do we need?', NULL,
+      8, 'How many PCs do we need?', NULL,
       uiOutput('pca_k_cards'),
       br(),
       div(class = 'pca-grid3',
@@ -426,17 +455,17 @@ pca_ui <- nav_panel(
       pca_say('pca_k_say')
     ),
 
-    # ---- 8. K에 따라 바뀌는 best match ----
+    # ---- 9. K에 따라 바뀌는 best match ----
     pca_section(
-      8, 'Why K changes the best match',
+      9, 'Why K changes the best match',
       'Top row: your shoe as PCA sees it with K PCs. Bottom row: the best match for that K, seen the same way.',
       plotOutput('pca_kmatch_plot', height = '430px'),
       pca_say('pca_kmatch_say')
     ),
 
-    # ---- 9. 한계 ----
+    # ---- 10. 한계 ----
     pca_section(
-      9, 'Where PCA struggles',
+      10, 'Where PCA struggles',
       'Change your shoe photo slightly and search again.',
       div(class = 'pca-pills',
           radioButtons('pca_transform', NULL, inline = TRUE,
@@ -445,6 +474,24 @@ pca_ui <- nav_panel(
       plotOutput('pca_robust_plot', height = '240px'),
       uiOutput('pca_robust_cards'),
       pca_say('pca_robust_say')
+    ),
+
+    # ---- 11. 신발 디자인하기 ----
+    pca_section(
+      11, 'Design your own shoe',
+      'Start from the average shoe (all sliders at 0) and move one PC at a time, in standard deviations. PCA draws the shoe (average + score x eigenshoe) and finds the closest real shoes.',
+      div(class = 'pca-design',
+          div(lapply(1:5, function(j) {
+                div(sliderInput(paste0('pca_design_', j),
+                                paste0('PC', j, ' (', round(explained_var[j] * 100, 1), '% of variance)'),
+                                min = -3, max = 3, value = 0, step = 0.1, width = '100%'),
+                    div(class = 'pca-hint', pc_hints[j]))
+              }),
+              div(class = 'pca-row',
+                  actionButton('pca_design_reset', 'Reset to average'),
+                  actionButton('pca_design_mine', 'Start from my shoe'))),
+          plotOutput('pca_design_plot', height = '260px')),
+      pca_say('pca_design_say')
     ),
 
     # ---- 결론 ----
@@ -582,7 +629,7 @@ pca_server <- function(input, output, session) {
       div(class = 'alert alert-warning mt-3',
           paste0('Photo check: PCA describes this photo worse than ', pct,
                  '% of catalogue shoes, so the matches may be less reliable. ',
-                 'Try a plain white background, a side view, and the toe pointing left (see section 9).'))
+                 'Try a plain white background, a side view, and the toe pointing left (see section 10).'))
     } else {
       p(class = 'pca-sub mt-2',
         paste0('Photo check: PCA describes this photo about as well as a typical catalogue shoe (worse than only ',
@@ -592,11 +639,33 @@ pca_server <- function(input, output, session) {
 
   output$pca_match_say <- renderText({
     paste0('We predict the category of the best match. Across all catalogue shoes, with K = ', K(),
-           ' this prediction is right ', round(match_rate_at(K()) * 100), '% of the time (section 7).')
+           ' this prediction is right ', round(match_rate_at(K()) * 100), '% of the time (section 8).')
   })
 
 
-  # ================= 3. 사진 → 점수 (내적) =================
+
+  # ================= 3. eigenshoe란? =================
+
+  # P2 Step 4는 min-max로 그려서 부호가 사라짐 → 회색 = 0, 흰색 = +, 검은색 = - 로 그림
+  output$pca_eigen_plot <- renderPlot({
+    par(mfrow = c(1, 5), mar = c(1, 1, 4.5, 1))
+    for (j in 1:5) {
+      show_signed(shoe_pca$rotation[, j],
+                  paste0('Eigenshoe ', j, '\nvariance ', round(shoe_pca$sdev[j]^2, 1),
+                         ' (', round(explained_var[j] * 100, 1), '%)'))
+    }
+  })
+
+  output$pca_eigen_say <- renderText({
+    paste0('Each eigenvector v_j has 4,096 numbers; folded back into 64 x 64 it is eigenshoe j. ',
+           'Its eigenvalue lambda_j is the variance of the shoes along that direction, so sorting by lambda ',
+           'puts the direction with the most variance first (eigenshoe 1: ', round(shoe_pca$sdev[1]^2, 1),
+           ', ', round(explained_var[1] * 100, 1), '% of the total). Eigenshoes are at right angles to each other ',
+           'and have length 1 (orthonormal). In R, prcomp() does all three steps for us; ',
+           'it uses the SVD, which gives the same eigenvectors.')
+  })
+
+  # ================= 4. 사진 → 점수 (내적) =================
 
   # (내 신발 - 평균) · 고유신발1 을 그림으로: 픽셀끼리 곱해서 모두 더하면 점수
   output$pca_inner_plot <- renderPlot({
@@ -664,7 +733,7 @@ pca_server <- function(input, output, session) {
   })
 
 
-  # ================= 4. 거리 =================
+  # ================= 5. 거리 =================
 
   output$pca_dist_bars <- renderPlot({
     s <- scores_K()
@@ -751,7 +820,7 @@ pca_server <- function(input, output, session) {
   })
 
 
-  # ================= 5. PC의 의미 =================
+  # ================= 6. PC의 의미 =================
 
   # 평균 + c x sd x 고유신발 (c = -2 ~ +2)
   output$pca_morph_plot <- renderPlot({
@@ -788,7 +857,7 @@ pca_server <- function(input, output, session) {
   })
 
 
-  # ================= 6. 왜 PC1부터 =================
+  # ================= 7. 왜 PC1부터 =================
 
   output$pca_strip_plot <- renderPlot({
     labels_df <- data.frame(direction = factor(direction_names, levels = direction_names),
@@ -817,12 +886,13 @@ pca_server <- function(input, output, session) {
     paste0('Seen from a random direction, all shoes land in almost the same spot, so they look alike. ',
            'Along PC1 they spread out the most: PC1 has ', round(ratio),
            ' times more variance than the best of 100 random directions. ',
-           'PCA picks this direction first because it separates shoes best, ',
-           'then PC2 as the next best direction at a right angle to PC1, and so on.')
+           'The variance along PC1 (', round(strip_var[['PC1']], 2), ') is exactly its eigenvalue lambda_1 (',
+           round(shoe_pca$sdev[1]^2, 2), '), and lambda_1 / sum of all lambdas = ',
+           round(explained_var[1] * 100, 1), '% is the "explained variance" in section 8.')
   })
 
 
-  # ================= 7. K 선택 =================
+  # ================= 8. K 선택 =================
 
   # Self-check 사진 (카탈로그에 없는 사진) 몇 장 맞혔나
   test_correct <- reactive({
@@ -908,7 +978,7 @@ pca_server <- function(input, output, session) {
   })
 
 
-  # ================= 8. K에 따라 바뀌는 best match =================
+  # ================= 9. K에 따라 바뀌는 best match =================
 
   K_compare <- sort(unique(c(3, 10, rec_K, K_max)))
 
@@ -954,7 +1024,7 @@ pca_server <- function(input, output, session) {
   })
 
 
-  # ================= 9. 한계 =================
+  # ================= 10. 한계 =================
 
   robust <- reactive({
     type <- input$pca_transform
@@ -993,6 +1063,46 @@ pca_server <- function(input, output, session) {
            '% of the time instead of ', round(results$robust[['original']] * 100), '%. ',
            'That is why uploads work best when the photo looks like the catalogue: ',
            'plain white background, side view, toe pointing left.')
+  })
+
+
+  # ================= 11. 신발 디자인하기 =================
+
+  # 슬라이더 값(SD 단위) x 표준편차 = 점수
+  design_scores <- reactive({
+    sapply(1:5, function(j) input[[paste0('pca_design_', j)]] * shoe_pca$sdev[j])
+  })
+
+  output$pca_design_plot <- renderPlot({
+    s <- design_scores()
+    m <- find_matches(s, n = 4)                  # 점수 5개로 거리 계산
+    par(mfrow = c(1, 5), mar = c(1, 1, 4.5, 1))
+    show_shoe(rebuild_shoe(s), 'Your design', highlight = TRUE)
+    for (i in 1:4) {
+      show_shoe(read_catalogue_shoe(m$id[i]),
+                paste0('#', m$id[i], ' ', m$category[i], '\nd = ', round(m$distance[i], 2)))
+    }
+  })
+
+  observeEvent(input$pca_design_reset, {
+    for (j in 1:5) updateSliderInput(session, paste0('pca_design_', j), value = 0)
+  })
+
+  # 지금 고른 신발의 점수에서 시작 (범위 -3 ~ +3 SD로 자름)
+  observeEvent(input$pca_design_mine, {
+    sd_units <- all_scores()[1:5] / shoe_pca$sdev[1:5]
+    for (j in 1:5) {
+      updateSliderInput(session, paste0('pca_design_', j),
+                        value = round(min(max(sd_units[j], -3), 3), 1))
+    }
+  })
+
+  output$pca_design_say <- renderText({
+    m <- find_matches(design_scores(), n = 1)
+    paste0('Each slider adds one eigenshoe to the average shoe, the same formula as in section 4. ',
+           'The closest real shoe to your design is #', m$id, ' (', m$category, '). ',
+           'With only five scores the design looks blurry, just like K = 5: ',
+           'the first PCs set the overall shape, and the details come from later PCs.')
   })
 
 
