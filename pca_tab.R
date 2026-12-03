@@ -63,13 +63,6 @@ transform_labels <- c(flip  = 'Flip left-right',
                       shift = 'Shift 5 px right',
                       dark  = 'Make darker')
 
-# 섹션 11: 각 PC를 움직이면 어느 카테고리 쪽으로 가는지 (카테고리별 점수 중앙값으로 자동 계산)
-pc_hints <- sapply(1:5, function(j) {
-  medians <- tapply(shoe_pca$x[, j], shoes_meta$category, median)
-  paste0('- side: more like ', tolower(names(which.min(medians))),
-         '   |   + side: more like ', tolower(names(which.max(medians))))
-})
-
 # 신발 지도용 (고정된 값이라 한 번만 만듦)
 map_df <- data.frame(
   id = seq_len(n_shoes),
@@ -265,7 +258,10 @@ pca_css <- "
 .pca-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .pca-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .pca-design { display: grid; grid-template-columns: 1fr 2fr; gap: 24px; align-items: start; }
-.pca-hint { font-size: 13px; color: #666; margin: -12px 0 10px; }
+.pca-design-label { font-weight: 700; font-size: 14px; margin-top: 8px; }
+.pca-design-ctrl { display: grid; grid-template-columns: 64px 1fr 64px; gap: 10px; align-items: center; }
+.pca-design-ctrl .form-group, .pca-design-ctrl .shiny-input-container { margin-bottom: 0; }
+.pca-design-ends { display: flex; justify-content: space-between; font-size: 12px; color: #777; width: 100%; padding: 0 12px; margin-bottom: 6px; }
 .pca-map { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start; }
 .pca-metric { background: #F5F6F8; border-radius: 10px; padding: 12px 16px; }
 .pca-metric-label { font-size: 14px; color: #555; }
@@ -481,11 +477,16 @@ pca_ui <- nav_panel(
       11, 'Design your own shoe',
       'Start from the average shoe (all sliders at 0) and move one PC at a time, in standard deviations. PCA draws the shoe (average + score x eigenshoe) and finds the closest real shoes.',
       div(class = 'pca-design',
-          div(lapply(1:5, function(j) {
-                div(sliderInput(paste0('pca_design_', j),
-                                paste0('PC', j, ' (', round(explained_var[j] * 100, 1), '% of variance)'),
-                                min = -3, max = 3, value = 0, step = 0.1, width = '100%'),
-                    div(class = 'pca-hint', pc_hints[j]))
+          div(lapply(1:3, function(j) {
+                div(div(class = 'pca-design-label',
+                        paste0('PC', j, ' (', round(explained_var[j] * 100, 1), '% of variance)')),
+                    # 슬라이더 양 끝에 "끝까지 밀면 이렇게 된다" 그림 (-2 SD, +2 SD)
+                    div(class = 'pca-design-ctrl',
+                        plotOutput(paste0('pca_design_lo_', j), height = '64px', width = '64px'),
+                        sliderInput(paste0('pca_design_', j), NULL,
+                                    min = -3, max = 3, value = 0, step = 0.1, width = '100%'),
+                        plotOutput(paste0('pca_design_hi_', j), height = '64px', width = '64px')),
+                    div(class = 'pca-design-ends', span('-2 SD'), span('+2 SD')))
               }),
               div(class = 'pca-row',
                   actionButton('pca_design_reset', 'Reset to average'),
@@ -1070,12 +1071,12 @@ pca_server <- function(input, output, session) {
 
   # 슬라이더 값(SD 단위) x 표준편차 = 점수
   design_scores <- reactive({
-    sapply(1:5, function(j) input[[paste0('pca_design_', j)]] * shoe_pca$sdev[j])
+    sapply(1:3, function(j) input[[paste0('pca_design_', j)]] * shoe_pca$sdev[j])
   })
 
   output$pca_design_plot <- renderPlot({
     s <- design_scores()
-    m <- find_matches(s, n = 4)                  # 점수 5개로 거리 계산
+    m <- find_matches(s, n = 4)                  # 점수 3개로 거리 계산
     par(mfrow = c(1, 5), mar = c(1, 1, 4.5, 1))
     show_shoe(rebuild_shoe(s), 'Your design', highlight = TRUE)
     for (i in 1:4) {
@@ -1084,14 +1085,26 @@ pca_server <- function(input, output, session) {
     }
   })
 
+  # 슬라이더 양 끝 그림: 평균 -/+ 2 x sd x 고유신발 (섹션 6 그림의 양 끝)
+  lapply(1:3, function(j) {
+    output[[paste0('pca_design_lo_', j)]] <- renderPlot({
+      par(mar = c(0, 0, 0, 0))
+      show_shoe(shoe_pca$center - 2 * shoe_pca$sdev[j] * shoe_pca$rotation[, j])
+    })
+    output[[paste0('pca_design_hi_', j)]] <- renderPlot({
+      par(mar = c(0, 0, 0, 0))
+      show_shoe(shoe_pca$center + 2 * shoe_pca$sdev[j] * shoe_pca$rotation[, j])
+    })
+  })
+
   observeEvent(input$pca_design_reset, {
-    for (j in 1:5) updateSliderInput(session, paste0('pca_design_', j), value = 0)
+    for (j in 1:3) updateSliderInput(session, paste0('pca_design_', j), value = 0)
   })
 
   # 지금 고른 신발의 점수에서 시작 (범위 -3 ~ +3 SD로 자름)
   observeEvent(input$pca_design_mine, {
-    sd_units <- all_scores()[1:5] / shoe_pca$sdev[1:5]
-    for (j in 1:5) {
+    sd_units <- all_scores()[1:3] / shoe_pca$sdev[1:3]
+    for (j in 1:3) {
       updateSliderInput(session, paste0('pca_design_', j),
                         value = round(min(max(sd_units[j], -3), 3), 1))
     }
@@ -1101,7 +1114,7 @@ pca_server <- function(input, output, session) {
     m <- find_matches(design_scores(), n = 1)
     paste0('Each slider adds one eigenshoe to the average shoe, the same formula as in section 4. ',
            'The closest real shoe to your design is #', m$id, ' (', m$category, '). ',
-           'With only five scores the design looks blurry, just like K = 5: ',
+           'With only three scores the design looks blurry, just like K = 3 in section 9: ',
            'the first PCs set the overall shape, and the details come from later PCs.')
   })
 
