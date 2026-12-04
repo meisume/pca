@@ -751,19 +751,4 @@ pca_server <- function(input, output, session) {
     'PCA compares pixel positions, not shapes, so a small change to a photo can change the best match. Photos work best when taken like the catalogue: white background, side view, toe pointing left.'
   )
 
-  # -------------------------------------------------------------------
-  # 3-9. Takeaways
-  # -------------------------------------------------------------------
-  output$pca_takeaways <- renderUI({
-    worst <- names(which.min(results$robust[c('flip', 'shift', 'dark')]))
-    tags$ol(
-      tags$li('A shoe is just a set of scores, so you can design a shoe by setting scores and search with it.'),
-      tags$li(paste0(rec_K, ' scores per shoe keep ', round(cumulative_var[rec_K] * 100), '% of the variance and match ',
-                     round(match_rate_at(rec_K) * 100), '% of the time (all pixels: ', round(results$pixel_rate * 100), '%).')),
-      tags$li(paste0('PC1 has the largest variance (', round(explained_var[1] * 100, 1),
-                     '%), but each PC mixes features that change together.')),
-      tags$li(paste0('PCA compares pixel positions: "', transform_labels[[worst]], '" drops the match rate to ',
-                     round(results$robust[[worst]] * 100), '%.'))
-    )
-  })
-}
+
