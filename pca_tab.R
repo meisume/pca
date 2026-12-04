@@ -218,7 +218,6 @@ pca_css <- "
 .pca-pills input[type=radio]:checked + span { background: #5B3A9E; color: #fff; border-color: #5B3A9E; }
 .pca-main .accordion-button { font-weight: 800; font-size: 1.05rem; }
 .pca-main ol li { margin-bottom: 4px; }
-.pca-hover { margin-top: 6px; padding: 6px 12px; background: #F5F6F8; border-radius: 8px; font-size: 14px; }
 "
 
 pca_say <- function(id) div(class = 'pca-say', textOutput(id, inline = TRUE))
@@ -343,13 +342,10 @@ pca_main <- div(
       'C. Choosing K',
       uiOutput('pca_k_cards'),
       div(class = 'pca-grid3', style = 'margin-top: 10px;',
-          plotOutput('pca_cumvar_plot', height = '220px', click = 'pca_kclick_1',
-                     hover = hoverOpts('pca_khover_1', delay = 80, delayType = 'throttle')),
-          plotOutput('pca_error_plot',  height = '220px', click = 'pca_kclick_2',
-                     hover = hoverOpts('pca_khover_2', delay = 80, delayType = 'throttle')),
-          plotOutput('pca_rate_plot',   height = '220px', click = 'pca_kclick_3',
-                     hover = hoverOpts('pca_khover_3', delay = 80, delayType = 'throttle'))),
-      uiOutput('pca_k_hover_info'),
+          plotOutput('pca_cumvar_plot', height = '220px', click = 'pca_kclick_1'),
+          plotOutput('pca_error_plot',  height = '220px', click = 'pca_kclick_2'),
+          plotOutput('pca_rate_plot',   height = '220px', click = 'pca_kclick_3')),
+      p(class = 'pca-sub', style = 'margin-top: 4px;', 'Click any point on a line to see its value on all three charts.'),
       pca_say('pca_k_say'),
       div(class = 'pca-grid2', style = 'margin-top: 12px;',
           div(strong('Why PC1 comes first'), plotOutput('pca_strip_plot', height = '200px'),
@@ -697,29 +693,25 @@ pca_server <- function(input, output, session) {
     div(class = if (is.null(selfcheck)) 'pca-grid3' else 'pca-grid4', cards)
   })
 
-  # 마우스를 올린 위치의 K 값 (세 그래프 중 어디든)
-  hover_K <- reactiveVal(NULL)
+  # 그래프에서 클릭한 점의 K (세 그래프가 같은 K에 값을 표시)
+  clicked_K <- reactiveVal(NULL)
   lapply(1:3, function(i) {
-    observeEvent(input[[paste0('pca_khover_', i)]], {
-      x <- input[[paste0('pca_khover_', i)]]$x
-      if (!is.null(x)) hover_K(min(max(round(x), 1), K_max))
-    })
-    # 클릭하면 그 K로 바꾸기
     observeEvent(input[[paste0('pca_kclick_', i)]], {
       x <- input[[paste0('pca_kclick_', i)]]$x
-      if (!is.null(x)) updateSliderInput(session, 'pca_k', value = min(max(round(x), 1), K_max))
+      if (is.null(x)) return()
+      # 일치율 그래프는 점이 있는 K로 맞춤
+      k <- if (i == 3) results$K_grid[which.min(abs(results$K_grid - x))] else min(max(round(x), 1), K_max)
+      clicked_K(k)
     })
   })
+  ck <- reactive(if (is.null(clicked_K())) 0 else clicked_K())   # 캐시 이름표용 (0 = 클릭 안 함)
 
-  output$pca_k_hover_info <- renderUI({
-    k <- if (is.null(hover_K())) K() else hover_K()
-    div(class = 'pca-hover',
-        strong(paste0('K = ', k, ':  ')),
-        paste0('variance kept ', round(cumulative_var[k] * 100, 1), '%,  rebuild error ',
-               round((1 - cumulative_var[k]) * 100, 1), '%,  best match same category ',
-               round(match_rate_at(k) * 100), '%'),
-        span(style = 'color: #777;', '   (move the mouse over a chart; click to use that K)'))
-  })
+  # 클릭한 점 표시: 검은 테두리 점 + 값 라벨
+  click_mark <- function(x, y, text) {
+    list(annotate('point', x = x, y = y, size = 4, shape = 21, fill = 'white', color = 'black', stroke = 1.5),
+         annotate('label', x = x, y = y, label = text, vjust = -0.6, hjust = if (x > K_max * 0.6) 1 else 0,
+                  size = 3.9, fill = '#222222', color = 'white', fontface = 'bold', label.size = 0))
+  }
 
   k_label <- function(x, y, text) {
     annotate('label', x = x, y = y, label = text, hjust = if (x > K_max * 0.6) 1.1 else -0.1,
@@ -733,8 +725,10 @@ pca_server <- function(input, output, session) {
       geom_line(color = main_color, linewidth = 1) +
       geom_vline(xintercept = k, linetype = 'dashed') +
       k_label(k, y, paste0(round(y, 1), '%')) +
+      (if (ck() > 0) click_mark(ck(), cumulative_var[ck()] * 100,
+                                paste0('K = ', ck(), ': ', round(cumulative_var[ck()] * 100, 1), '%'))) +
       labs(title = 'Variance kept', x = 'K', y = '%') + pca_theme
-  }) |> bindCache(K())
+  }) |> bindCache(K(), ck())
 
   output$pca_error_plot <- renderPlot({
     k <- K(); y <- (1 - cumulative_var[k]) * 100
@@ -745,9 +739,11 @@ pca_server <- function(input, output, session) {
                  color = main_color, size = 2.2) +
       geom_vline(xintercept = k, linetype = 'dashed') +
       k_label(k, y, paste0(round(y, 1), '%')) +
+      (if (ck() > 0) click_mark(ck(), (1 - cumulative_var[ck()]) * 100,
+                                paste0('K = ', ck(), ': ', round((1 - cumulative_var[ck()]) * 100, 1), '%'))) +
       labs(title = 'Rebuild error', subtitle = 'dots: measured, line: 100% - variance kept', x = 'K', y = '%') +
       pca_theme
-  }) |> bindCache(K())
+  }) |> bindCache(K(), ck())
 
   output$pca_rate_plot <- renderPlot({
     k <- K(); y <- match_rate_at(k) * 100
@@ -757,8 +753,10 @@ pca_server <- function(input, output, session) {
       geom_line(color = main_color, linewidth = 1) + geom_point(color = main_color, size = 2) +
       geom_vline(xintercept = k, linetype = 'dashed') +
       k_label(k, y, paste0(round(y), '%')) +
+      (if (ck() > 0) click_mark(ck(), match_rate_at(ck()) * 100,
+                                paste0('K = ', ck(), ': ', round(match_rate_at(ck()) * 100, 1), '%'))) +
       labs(title = 'Best match same category', x = 'K', y = '%') + pca_theme
-  }) |> bindCache(K())
+  }) |> bindCache(K(), ck())
 
   output$pca_k_say <- renderText({
     paste0('Rebuild error = variance left out, so the dots sit on the line. The match rate stops rising at about K = ',
