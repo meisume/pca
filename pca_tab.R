@@ -572,13 +572,18 @@ pca_server <- function(input, output, session) {
     sq <- (s - b)^2
     layout(matrix(1:6, nrow = 1), widths = c(3, 0.9, 3, 0.9, 6, 3))
     par(mar = c(0.5, 0.4, 3, 0.4))
-    show_shoe(design_pixels(), 'your design', highlight = TRUE, cex = 1)
+    show_shoe(design_pixels(), paste0('your design\n(K = ', length(s), ')'), highlight = TRUE, cex = 1)
     show_symbol('vs', cex = 1.4)
-    show_shoe(read_catalogue_shoe(m$id[1]), paste0('best match #', m$id[1]), cex = 1)
+    # d가 실제로 비교하는 것 = best match를 같은 K로 복원한 모습 (원본 사진은 위 Top 5에)
+    show_shoe(rebuild_shoe(b), paste0('best match #', m$id[1], '\n(rebuilt, K = ', length(s), ')'), cex = 1)
     show_symbol('->', cex = 1.4)
-    par(mar = c(3, 3, 3, 0.5))
-    barplot(sq, col = main_color, border = NA, names.arg = ifelse(seq_along(sq) <= 3, paste0('PC', seq_along(sq)), ''),
-            main = paste0('(difference)^2 on each of K = ', length(s), ' PCs'), cex.main = 1, cex.names = 0.8, las = 1)
+    par(mar = c(3.5, 3, 3, 0.5))
+    k  <- length(sq)
+    bp <- barplot(sq, col = main_color, border = NA, las = 1, cex.axis = 0.8,
+                  main = bquote((difference)^2 ~ 'on each PC'), cex.main = 1)
+    show_at <- unique(c(1:min(3, k), k))                     # PC1~PC3(슬라이더)와 마지막 PC만 이름 표시
+    axis(1, at = bp[show_at], labels = paste0('PC', show_at), tick = FALSE, cex.axis = 0.8, line = -0.6)
+    mtext(paste0('PCs 1 to ', k), side = 1, line = 2, cex = 0.7, col = 'grey40')
     par(mar = c(0.5, 0.4, 3, 0.4))
     total <- round(sum(sq), 1)
     plot.new()
