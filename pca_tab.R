@@ -377,7 +377,8 @@ pca_server <- function(input, output, session) {
   start <- reactiveVal(make_start('avg', 'Average shoe', rep(0, K_max)))
 
   # 출발점에서 슬라이더가 놓일 위치 (0.1 SD 단위, -3 ~ +3)
-  slider_position <- function(scores) round(pmin(pmax(scores[1:3] / shoe_pca$sdev[1:3], -3), 3), 1)
+  # unname: 점수에 붙은 이름(PC1, PC2...)을 떼야 슬라이더가 숫자로 읽음
+  slider_position <- function(scores) unname(round(pmin(pmax(scores[1:3] / shoe_pca$sdev[1:3], -3), 3), 1))
   start_slider    <- reactive(slider_position(start()$scores))
 
   # 출발점을 바꾸면 슬라이더도 그 신발 위치로
