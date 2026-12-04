@@ -193,7 +193,8 @@ pca_css <- "
 .pca-side .pca-btn-row .form-group { margin-bottom: 0; }
 .pca-steps2 { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 14px; }
 .pca-step-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); gap: 16px; align-items: center; }
-.pca-step-formula { font-size: 19px; }
+.pca-step-formula { font-size: 18px; overflow-x: auto; overflow-y: hidden; }
+.pca-step-row > div:first-child { min-width: 0; }
 .pca-step ul { font-size: 14px; margin: 6px 0 0; padding-left: 18px; }
 .pca-step li { margin-bottom: 2px; }
 .pca-step table { font-size: 13.5px; width: 100%; margin-top: 6px; }
@@ -314,8 +315,8 @@ pca_main <- div(
                    'Multiply pixel by pixel and add up. The sum is where your design sits on the PC1 axis of the map.'),
           pca_step('3. Rebuild', '$$\\hat{\\mathbf{x}} = \\bar{\\mathbf{x}} + \\textstyle\\sum_j \\text{score}_j \\mathbf{v}_j$$', 'pca_decomp_plot',
                    'The sliders set the scores. Average + score x eigenshoe, added up = your design.'),
-          pca_step('4. Distance', '$$d = \\sqrt{\\textstyle\\sum_{j=1}^{K} (\\text{score}_j^{\\,\\text{design}} - \\text{score}_j^{\\,\\text{shoe}})^2}$$', 'pca_dist_plot',
-                   'Score difference on each PC, squared, added up, square root. The smallest d is the best match.'))
+          pca_step('4. Distance', '$$d = \\sqrt{\\textstyle\\sum_{j=1}^{K} (a_j - b_j)^2}$$', 'pca_dist_plot',
+                   'a = your design, b = a real shoe (scores). Difference on each PC, squared, added up, square root. The smallest d is the best match.'))
     ),
 
     # ---- B ----
@@ -579,7 +580,10 @@ pca_server <- function(input, output, session) {
     barplot(sq, col = main_color, border = NA, names.arg = ifelse(seq_along(sq) <= 3, paste0('PC', seq_along(sq)), ''),
             main = paste0('(difference)^2 on each of K = ', length(s), ' PCs'), cex.main = 1, cex.names = 0.8, las = 1)
     par(mar = c(0.5, 0.4, 3, 0.4))
-    show_symbol(paste0('add up = ', round(sum(sq), 1), '\nd = sqrt(', round(sum(sq), 1), ')\n= ', round(sqrt(sum(sq)), 2)), cex = 1.2)
+    total <- round(sum(sq), 1)
+    plot.new()
+    text(0.5, 0.72, paste0('add up = ', total), cex = 1.25, col = 'grey20')
+    text(0.5, 0.38, bquote(d == sqrt(.(total)) == .(round(sqrt(sum(sq)), 2))), cex = 1.45, col = main_color, font = 2)
   }) |> bindCache(design_key())
 
   output$pca_dist_say <- renderText({
