@@ -583,7 +583,7 @@ pca_server <- function(input, output, session) {
     total <- round(sum(sq), 1)
     plot.new()
     text(0.5, 0.72, paste0('add up = ', total), cex = 1.25, col = 'grey20')
-    text(0.5, 0.38, bquote(d == sqrt(.(total)) == .(round(sqrt(sum(sq)), 2))), cex = 1.45, col = main_color, font = 2)
+    text(0.5, 0.38, bquote(d == sqrt(.(total)) ~ '=' ~ .(round(sqrt(sum(sq)), 2))), cex = 1.45, col = main_color, font = 2)
   }) |> bindCache(design_key())
 
   output$pca_dist_say <- renderText({
