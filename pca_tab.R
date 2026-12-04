@@ -218,6 +218,7 @@ pca_css <- "
 .pca-pills input[type=radio]:checked + span { background: #5B3A9E; color: #fff; border-color: #5B3A9E; }
 .pca-main .accordion-button { font-weight: 800; font-size: 1.05rem; }
 .pca-main ol li { margin-bottom: 4px; }
+.pca-hover { margin-top: 6px; padding: 6px 12px; background: #F5F6F8; border-radius: 8px; font-size: 14px; }
 "
 
 pca_say <- function(id) div(class = 'pca-say', textOutput(id, inline = TRUE))
@@ -342,9 +343,13 @@ pca_main <- div(
       'C. Choosing K',
       uiOutput('pca_k_cards'),
       div(class = 'pca-grid3', style = 'margin-top: 10px;',
-          plotOutput('pca_cumvar_plot', height = '220px'),
-          plotOutput('pca_error_plot',  height = '220px'),
-          plotOutput('pca_rate_plot',   height = '220px')),
+          plotOutput('pca_cumvar_plot', height = '220px', click = 'pca_kclick_1',
+                     hover = hoverOpts('pca_khover_1', delay = 80, delayType = 'throttle')),
+          plotOutput('pca_error_plot',  height = '220px', click = 'pca_kclick_2',
+                     hover = hoverOpts('pca_khover_2', delay = 80, delayType = 'throttle')),
+          plotOutput('pca_rate_plot',   height = '220px', click = 'pca_kclick_3',
+                     hover = hoverOpts('pca_khover_3', delay = 80, delayType = 'throttle'))),
+      uiOutput('pca_k_hover_info'),
       pca_say('pca_k_say'),
       div(class = 'pca-grid2', style = 'margin-top: 12px;',
           div(strong('Why PC1 comes first'), plotOutput('pca_strip_plot', height = '200px'),
@@ -569,7 +574,7 @@ pca_server <- function(input, output, session) {
     s <- design_K()
     m <- matches()
     b <- shoe_pca$x[m$id[1], seq_along(s)]
-    sq <- (s - b)^2
+    sq <- unname((s - b)^2)                                   # 이름 제거 (자동 축 이름 겹침 방지)
     layout(matrix(1:6, nrow = 1), widths = c(3, 0.9, 3, 0.9, 6, 3))
     par(mar = c(0.5, 0.4, 3, 0.4))
     show_shoe(design_pixels(), paste0('your design\n(K = ', length(s), ')'), highlight = TRUE, cex = 1)
@@ -581,7 +586,7 @@ pca_server <- function(input, output, session) {
     k  <- length(sq)
     bp <- barplot(sq, col = main_color, border = NA, las = 1, cex.axis = 0.8,
                   main = bquote((difference)^2 ~ 'on each PC'), cex.main = 1)
-    show_at <- unique(c(1:min(3, k), k))                     # PC1~PC3(슬라이더)와 마지막 PC만 이름 표시
+    show_at <- unique(c(1, k))                               # 첫 PC와 마지막 PC만 이름 표시
     axis(1, at = bp[show_at], labels = paste0('PC', show_at), tick = FALSE, cex.axis = 0.8, line = -0.6)
     mtext(paste0('PCs 1 to ', k), side = 1, line = 2, cex = 0.7, col = 'grey40')
     par(mar = c(0.5, 0.4, 3, 0.4))
@@ -690,6 +695,30 @@ pca_server <- function(input, output, session) {
       metric_card('Numbers per shoe', paste0(k, ' vs 4,096')))
     if (!is.null(selfcheck)) cards <- c(cards, list(metric_card('Test photos correct', paste0(test_correct(), ' of ', nrow(selfcheck)))))
     div(class = if (is.null(selfcheck)) 'pca-grid3' else 'pca-grid4', cards)
+  })
+
+  # 마우스를 올린 위치의 K 값 (세 그래프 중 어디든)
+  hover_K <- reactiveVal(NULL)
+  lapply(1:3, function(i) {
+    observeEvent(input[[paste0('pca_khover_', i)]], {
+      x <- input[[paste0('pca_khover_', i)]]$x
+      if (!is.null(x)) hover_K(min(max(round(x), 1), K_max))
+    })
+    # 클릭하면 그 K로 바꾸기
+    observeEvent(input[[paste0('pca_kclick_', i)]], {
+      x <- input[[paste0('pca_kclick_', i)]]$x
+      if (!is.null(x)) updateSliderInput(session, 'pca_k', value = min(max(round(x), 1), K_max))
+    })
+  })
+
+  output$pca_k_hover_info <- renderUI({
+    k <- if (is.null(hover_K())) K() else hover_K()
+    div(class = 'pca-hover',
+        strong(paste0('K = ', k, ':  ')),
+        paste0('variance kept ', round(cumulative_var[k] * 100, 1), '%,  rebuild error ',
+               round((1 - cumulative_var[k]) * 100, 1), '%,  best match same category ',
+               round(match_rate_at(k) * 100), '%'),
+        span(style = 'color: #777;', '   (move the mouse over a chart; click to use that K)'))
   })
 
   k_label <- function(x, y, text) {
