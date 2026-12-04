@@ -301,12 +301,7 @@ panel_B <- accordion_panel(
   div(class = 'pca-grid2',
       plotOutput('pca_morph_plot', height = '120px'),
       plotOutput('pca_pc_box', height = '180px')),
-  pca_say('pca_pc_say'),
-  div(class = 'pca-note',
-      strong('A PC is not one clean feature. '),
-      'PCA looks for the largest pixel variance, not for height or width. ',
-      'Features that change together end up in one PC: PC1 changes height and brightness at the same time. ',
-      'The PC names are our reading of the pictures.')
+  pca_say('pca_pc_say')
 )
 
 panel_C <- accordion_panel(
