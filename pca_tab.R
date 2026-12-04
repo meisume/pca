@@ -163,8 +163,7 @@ if (file.exists('selfcheck/labels.csv')) {
 # 2. UI
 # ---------------------------------------------------------------------
 pca_css <- "
-.pca-layout > .sidebar { position: sticky; top: 70px; align-self: start; max-height: calc(100vh - 80px); overflow-y: auto; }
-.pca-main { max-width: 1000px; font-size: 15.5px; line-height: 1.55; color: #222; }
+.pca-main { max-width: 1150px; margin: 0 auto; padding: 8px 0 40px; font-size: 15.5px; line-height: 1.55; color: #222; }
 .pca-card { border: 1px solid #e4e6ea; border-radius: 14px; padding: 18px 22px; margin-bottom: 16px; background: #fff; }
 .pca-hero { background: #F6F3FC; border-color: #E4DAF4; }
 .pca-hero h2 { font-size: 1.8rem; font-weight: 800; margin-bottom: 4px; }
@@ -179,15 +178,18 @@ pca_css <- "
 .pca-krow .shiny-input-container { margin-bottom: 0; }
 .pca-now { margin: 8px 0; padding: 6px 10px; background: #F4F0FB; border-radius: 8px; font-weight: 700; font-size: 13.5px; color: #3A2470; }
 .pca-slider-label { font-weight: 700; font-size: 13px; margin-top: 6px; }
-.pca-slider-label small { font-weight: 400; color: #666; display: block; }
-.pca-slider { display: grid; grid-template-columns: 40px 1fr 40px; gap: 6px; align-items: center; }
+.pca-slider-label small { font-weight: 400; color: #666; }
+.pca-slider { display: grid; grid-template-columns: 34px 1fr 34px; gap: 6px; align-items: center; }
 .pca-slider .irs-min, .pca-slider .irs-max { display: none; }
 .pca-sub { color: #555; font-size: 14.5px; margin-bottom: 8px; }
 .pca-say { background: #F4F0FB; color: #3A2470; border-left: 4px solid #5B3A9E; padding: 8px 12px; margin-top: 10px; font-size: 14.5px; }
 .pca-note { margin-top: 10px; padding: 8px 12px; background: #FFF8E6; border: 1px solid #F3E2B3; border-radius: 10px; color: #5C4813; font-size: 14px; }
 .pca-badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
 .pca-badge { padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 14px; background: #F4F0FB; color: #3A2470; }
-.pca-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.pca-studio { display: grid; grid-template-columns: 1fr 1.4fr; gap: 24px; }
+.pca-studio > .pca-side { border-right: 1px solid #eee; padding-right: 20px; }
+.pca-side .pca-btn-row .form-group { margin-bottom: 0; }
+.pca-steps4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
 .pca-step { border: 1px solid #eee; border-radius: 10px; padding: 8px 10px; background: #FCFCFD; }
 .pca-step-title { font-weight: 800; font-size: 14px; }
 .pca-step .pca-sub { font-size: 13px; margin: 0; }
@@ -211,7 +213,7 @@ pca_css <- "
 pca_say <- function(id) div(class = 'pca-say', textOutput(id, inline = TRUE))
 
 # 파이프라인 한 단계: 제목 + 수식 + 그림 + 그림 설명
-pca_step <- function(title, tex, plot_id, note, height = '110px') {
+pca_step <- function(title, tex, plot_id, note, height = '70px') {
   div(class = 'pca-step',
       div(class = 'pca-step-title', title),
       p(tex),
@@ -219,24 +221,22 @@ pca_step <- function(title, tex, plot_id, note, height = '110px') {
       p(class = 'pca-sub', note))
 }
 
-# ---- 사이드바 ----
+# ---- 위쪽 왼쪽: 조작 ----
 start_buttons <- div(
   class = 'pca-btn-grid',
   actionButton('pca_start_avg', 'Average shoe'),
-  lapply(names(cat_colors), function(ct) actionButton(paste0('pca_start_', ct), paste('Average', tolower(ct))))
+  lapply(names(cat_colors), function(ct) actionButton(paste0('pca_start_', ct), paste('Average', tolower(ct)))),
+  actionButton('pca_random', 'Random shoe', icon = icon('shuffle'))
 )
 
-pca_sidebar <- sidebar(
-  width = 330,
+pca_controls <- div(
   class = 'pca-side',
   h6('1. Start from'),
   start_buttons,
   div(class = 'pca-btn-row', style = 'margin-top: 6px;',
-      numericInput('pca_id', 'Catalogue shoe #', value = 1, min = 1, max = n_shoes),
-      actionButton('pca_use_id', 'Use'),
-      actionButton('pca_random', NULL, icon = icon('shuffle'), title = 'Random shoe')),
-  fileInput('pca_upload', NULL, buttonLabel = 'My photo', placeholder = 'png or jpg',
-            accept = c('.png', '.jpg', '.jpeg')),
+      numericInput('pca_id', NULL, value = 1, min = 1, max = n_shoes),
+      actionButton('pca_use_id', 'Use #'),
+      fileInput('pca_upload', NULL, buttonLabel = 'My photo', placeholder = '', accept = c('.png', '.jpg', '.jpeg'))),
   if (!is.null(selfcheck)) div(
     class = 'pca-btn-row',
     span(style = 'font-size: 13px; align-self: center;', 'Test photo'),
@@ -246,13 +246,13 @@ pca_sidebar <- sidebar(
 
   h6('2. Adjust'),
   lapply(1:3, function(j) {
-    div(div(class = 'pca-slider-label', paste0('PC', j, ' (', round(explained_var[j] * 100, 1), '%)'),
+    div(div(class = 'pca-slider-label', paste0('PC', j, ' (', round(explained_var[j] * 100, 1), '%) '),
             tags$small(pc_names[j])),
         div(class = 'pca-slider',
-            plotOutput(paste0('pca_lo_', j), height = '40px', width = '40px'),
+            plotOutput(paste0('pca_lo_', j), height = '34px', width = '34px'),
             sliderInput(paste0('pca_s_', j), NULL, min = -3, max = 3, value = 0, step = 0.1,
                         ticks = FALSE, width = '100%'),
-            plotOutput(paste0('pca_hi_', j), height = '40px', width = '40px')))
+            plotOutput(paste0('pca_hi_', j), height = '34px', width = '34px')))
   }),
   actionButton('pca_undo', 'Undo my changes', class = 'btn-sm'),
 
@@ -260,50 +260,55 @@ pca_sidebar <- sidebar(
   div(class = 'pca-krow',
       sliderInput('pca_k', NULL, min = 1, max = K_max, value = rec_K, step = 1, width = '100%'),
       numericInput('pca_k_num', NULL, value = rec_K, min = 1, max = K_max, width = '80px')),
-  p(class = 'pca-sub', style = 'font-size: 12.5px;',
+  p(class = 'pca-sub', style = 'font-size: 12.5px; margin: 0;',
     paste0('Scores used to compare shoes. K = ', rec_K, ' works best (panel C).'))
 )
 
-# ---- 오른쪽 ----
+# ---- 위쪽 오른쪽: 결과 ----
+pca_results_ui <- div(
+  plotOutput('pca_design_plot', height = '210px'),
+  uiOutput('pca_badges'),
+  uiOutput('pca_photo_check'),
+  h6('Most similar real shoes', style = 'font-weight: 800; margin: 10px 0 0;'),
+  plotOutput('pca_top5_plot', height = '150px')
+)
+
+# ---- 전체 ----
 pca_main <- div(
   class = 'pca-main',
 
   div(class = 'pca-card pca-hero',
       h2('Design your shoe'),
-      p(class = 'pca-sub', style = 'font-size: 15.5px; color: #333;',
+      p(class = 'pca-sub', style = 'font-size: 15.5px; color: #333; margin: 0;',
         'Not sure which shoe you want? Start from something close, move the sliders until it looks right, ',
         'and we find the most similar of 2,000 real shoes. PCA turns every shoe into a few scores, ',
         'so a design is just a set of scores.')),
 
-  div(class = 'pca-card',
-      plotOutput('pca_result_plot', height = '230px'),
-      uiOutput('pca_badges'),
-      uiOutput('pca_photo_check')),
+  div(class = 'pca-card pca-studio', pca_controls, pca_results_ui),
 
   accordion(
     id = 'pca_panels', open = 'A. How it works', multiple = TRUE,
 
-    # ---- A ----
+    # ---- A: 메인 그래프 = 점수 지도 ----
     accordion_panel(
       'A. How it works',
-      div(class = 'pca-steps',
-          pca_step('1. Eigenshoes',
-                   '$$S\\,\\mathbf{v}_j = \\lambda_j \\mathbf{v}_j$$',
-                   'pca_eigen_plot',
-                   'Eigenvectors of the covariance matrix S of all 2,000 photos (after subtracting the average shoe). These are v1, v2, v3.'),
-          pca_step('2. Scores',
-                   '$$\\text{score}_j = (\\mathbf{x} - \\bar{\\mathbf{x}}) \\cdot \\mathbf{v}_j$$',
-                   'pca_inner_plot',
-                   'Your design minus the average, times eigenshoe 1, pixel by pixel, added up = score 1.'),
-          pca_step('3. Rebuild',
-                   '$$\\hat{\\mathbf{x}} = \\bar{\\mathbf{x}} + \\textstyle\\sum_j \\text{score}_j \\mathbf{v}_j$$',
-                   'pca_decomp_plot',
-                   'The sliders set scores 1 to 3. Average + each score x its eigenshoe = your design.')),
-      div(class = 'pca-main-step',
-          div(class = 'pca-step-title', '4. Distance: how the matches are chosen'),
-          p('$$d = \\sqrt{\\textstyle\\sum_{j=1}^{K} \\left(\\text{score}_j^{\\,\\text{design}} - \\text{score}_j^{\\,\\text{shoe}}\\right)^2}$$'),
-          plotOutput('pca_dist_bars', height = '240px'),
-          pca_say('pca_dist_say'))
+      p(class = 'pca-sub',
+        'Every shoe is a point, placed by its scores. Your design is the yellow diamond: the PC1 slider moves it ',
+        'left and right, the PC2 slider up and down. The lines go to the 5 closest real shoes.'),
+      plotOutput('pca_map', height = '420px', click = 'pca_map_click'),
+      uiOutput('pca_clicked_ui'),
+      pca_say('pca_dist_say'),
+      div(class = 'pca-steps4',
+          pca_step('1. Eigenshoes', '$$S\\,\\mathbf{v}_j = \\lambda_j \\mathbf{v}_j$$', 'pca_eigen_plot',
+                   'Eigenvectors of the covariance matrix of all photos = the directions (axes) of the map.'),
+          pca_step('2. Scores', '$$\\text{score}_j = (\\mathbf{x} - \\bar{\\mathbf{x}}) \\cdot \\mathbf{v}_j$$', 'pca_inner_plot',
+                   'Inner product with each eigenshoe = where a shoe sits on each axis.'),
+          pca_step('3. Rebuild', '$$\\hat{\\mathbf{x}} = \\bar{\\mathbf{x}} + \\textstyle\\sum_j \\text{score}_j \\mathbf{v}_j$$', 'pca_decomp_plot',
+                   'The sliders set scores; average + score x eigenshoe = your design.'),
+          div(class = 'pca-step',
+              div(class = 'pca-step-title', '4. Distance'),
+              p('$$d = \\sqrt{\\textstyle\\sum_{j=1}^{K} (\\text{score}_j^{\\,a} - \\text{score}_j^{\\,b})^2}$$'),
+              p(class = 'pca-sub', 'Straight-line distance between two points on the map, but over all K axes. Smallest d = best match.')))
     ),
 
     # ---- B ----
@@ -313,11 +318,9 @@ pca_main <- div(
           radioButtons('pca_pc', NULL, inline = TRUE,
                        choiceNames = paste0('PC', 1:3, ' (', round(explained_var[1:3] * 100, 1), '%)'),
                        choiceValues = 1:3)),
-      plotOutput('pca_morph_plot', height = '130px'),
       div(class = 'pca-grid2',
-          plotOutput('pca_pc_box', height = '200px'),
-          div(plotOutput('pca_map', height = '230px', click = 'pca_map_click'),
-              uiOutput('pca_clicked_ui'))),
+          plotOutput('pca_morph_plot', height = '120px'),
+          plotOutput('pca_pc_box', height = '180px')),
       pca_say('pca_pc_say'),
       div(class = 'pca-note',
           strong('A PC is not one clean feature. '),
@@ -362,8 +365,7 @@ pca_ui <- nav_panel(
   'PCA',
   withMathJax(),
   tags$style(HTML(pca_css)),
-  layout_sidebar(class = 'pca-layout', fillable = FALSE, fill = FALSE,
-                 sidebar = pca_sidebar, pca_main)
+  pca_main
 )
 
 
@@ -470,17 +472,25 @@ pca_server <- function(input, output, session) {
 
 
   # ================= 결과 =================
-  output$pca_result_plot <- renderPlot({
-    m <- matches()
+  # 출발 신발(있으면)과 내 디자인을 크게
+  output$pca_design_plot <- renderPlot({
     s <- start()
-    has_photo <- !is.null(s$pixels)
-    par(mfrow = c(1, if (has_photo) 7 else 6), mar = c(1, 1, 4.5, 1))
-    if (has_photo) show_shoe(s$pixels, 'Start')
-    show_shoe(design_pixels(), 'Your design', highlight = TRUE)
+    if (!is.null(s$pixels)) {
+      par(mfrow = c(1, 2), mar = c(0.5, 2, 3, 2))
+      show_shoe(s$pixels, 'Start', cex = 1.3)
+    } else {
+      par(mfrow = c(1, 1), mar = c(0.5, 2, 3, 2))
+    }
+    show_shoe(design_pixels(), 'Your design', highlight = TRUE, cex = 1.3)
+  }) |> bindCache(design_key())
+
+  output$pca_top5_plot <- renderPlot({
+    m <- matches()
+    par(mfrow = c(1, 5), mar = c(0.5, 0.5, 3.5, 0.5))
     for (i in 1:5) {
       show_shoe(read_catalogue_shoe(m$id[i]),
-                paste0(if (i == 1) 'Best match\n' else '\n', '#', m$id[i], ' ', m$category[i],
-                       '\nd = ', round(m$distance[i], 2)))
+                paste0('#', m$id[i], ' ', m$category[i], '\nd = ', round(m$distance[i], 2)),
+                highlight = (i == 1), cex = 1)
     }
   }) |> bindCache(design_key())
 
@@ -542,29 +552,11 @@ pca_server <- function(input, output, session) {
     show_shoe(design_pixels(), 'design', highlight = TRUE, cex = 1)
   }) |> bindCache(design_key())
 
-  output$pca_dist_bars <- renderPlot({
-    s <- design_K()
-    n_show <- min(length(s), 10)
-    d <- distances()
-    best <- matches()$id[1]
-    far  <- which.max(replace(d, is.infinite(d), -1))
-    labels <- c('Your design', paste0('Best match #', best, ' (d = ', round(d[best], 1), ')'),
-                paste0('Farthest shoe #', far, ' (d = ', round(d[far], 1), ')'))
-    df <- data.frame(PC = factor(rep(paste0('PC', 1:n_show), 3), levels = paste0('PC', 1:n_show)),
-                     score = c(s[1:n_show], shoe_pca$x[best, 1:n_show], shoe_pca$x[far, 1:n_show]),
-                     shoe = factor(rep(labels, each = n_show), levels = labels))
-    ggplot(df, aes(x = PC, y = score, fill = shoe)) +
-      geom_hline(yintercept = 0, color = 'grey60') +
-      geom_col(position = position_dodge(0.8), width = 0.75) +
-      scale_fill_manual(values = setNames(c('#222222', main_color, '#C8C8C8'), labels)) +
-      labs(x = NULL, y = 'Score', fill = NULL) +
-      pca_theme + theme(legend.position = 'right')
-  }) |> bindCache(design_key())
-
   output$pca_dist_say <- renderText({
-    paste0('Each PC: the gap between the black bar (your design) and another bar is one score difference. ',
-           'The best match has small gaps on every PC, so its d is the smallest; the farthest shoe has big gaps. ',
-           'd uses all K = ', K(), ' scores, not just the 10 shown.')
+    m <- matches()
+    paste0('Closest shoe: #', m$id[1], ' (', m$category[1], '), d = ', round(m$distance[1], 2), '. ',
+           'The map shows only PC1 and PC2, but d uses all K = ', K(), ' scores, ',
+           'so the closest-looking dot is not always the best match. Click any dot to start from that shoe.')
   })
 
 
@@ -590,15 +582,28 @@ pca_server <- function(input, output, session) {
       pca_theme
   }) |> bindCache(input$pca_pc)
 
+  # 메인 그래프: 점수 지도. 슬라이더를 움직이면 노란 다이아몬드가 움직임
   output$pca_map <- renderPlot({
-    me <- design_K()
-    ggplot(map_df, aes(x = PC1, y = PC2)) +
-      geom_point(aes(color = Category), size = 0.9, alpha = 0.35) +
-      annotate('point', x = me[1], y = if (length(me) >= 2) me[2] else 0,
-               shape = 23, fill = '#FFD43B', color = 'black', size = 5) +
+    me  <- design_full()[1:2]
+    top <- map_df[matches()$id, ]
+    top$from_x <- me[1]
+    top$from_y <- me[2]
+    st  <- start()$scores[1:2]
+    p <- ggplot(map_df, aes(x = PC1, y = PC2)) +
+      geom_point(aes(color = Category), size = 1.2, alpha = 0.4) +
+      geom_segment(data = top, aes(x = from_x, y = from_y, xend = PC1, yend = PC2),
+                   color = main_color, linewidth = 0.8) +
+      geom_point(data = top, shape = 21, fill = main_color, color = 'white', size = 3.5, stroke = 1)
+    start_sd <- round(pmin(pmax(st / shoe_pca$sdev[1:2], -3), 3), 1)
+    if (any(abs(slider_sd()[1:2] - start_sd) >= 0.1)) {   # 출발점에서 움직였으면 출발점과 화살표 표시
+      p <- p + annotate('point', x = st[1], y = st[2], shape = 21, fill = 'white', color = 'black', size = 4, stroke = 1.2) +
+        annotate('segment', x = st[1], y = st[2], xend = me[1], yend = me[2],
+                 linetype = 'dashed', color = 'grey30', arrow = grid::arrow(length = grid::unit(0.25, 'cm')))
+    }
+    p + annotate('point', x = me[1], y = me[2], shape = 23, fill = '#FFD43B', color = 'black', size = 7, stroke = 1.2) +
       scale_color_manual(values = cat_colors) +
-      labs(color = NULL, title = 'Shoe map (click a dot)') +
-      pca_theme + theme(legend.position = 'top')
+      labs(x = paste0('PC1 score (', pc_names[1], ')'), y = paste0('PC2 score (', pc_names[2], ')'), color = NULL) +
+      pca_theme + theme(legend.position = 'top', axis.title = element_text(size = 12))
   }) |> bindCache(design_key())
 
   clicked_id <- reactiveVal(NULL)
@@ -611,7 +616,7 @@ pca_server <- function(input, output, session) {
     id <- clicked_id()
     div(style = 'display:grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: center;',
         plotOutput('pca_clicked_plot', height = '70px'),
-        div(strong(paste0('#', id, ' ', shoes_meta$category[id])), br(),
+        div(strong(paste0('#', id, ' ', shoes_meta$category[id], ', d = ', round(distances()[id], 2))), br(),
             actionButton('pca_start_clicked', 'Start from this shoe', class = 'btn-sm')))
   })
   output$pca_clicked_plot <- renderPlot({
