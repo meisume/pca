@@ -102,6 +102,9 @@ find_matches <- function(scores, exclude = NULL, n = 5) {
 
 match_rate_at <- function(K) approx(results$K_grid, results$match_rate, xout = K, rule = 2)$y
 
+# 일치율 글자: 직접 계산한 K면 그대로, 그 사이 K면 앞뒤 값을 이은 추정값이라 "≈"
+rate_text <- function(K) paste0(if (K %in% results$K_grid) '' else '~', round(match_rate_at(K) * 100), '%')
+
 read_catalogue_shoe <- function(id) as.integer(shoe_images[id, ]) / 255
 
 transform_shoe <- function(pixels, type) {
@@ -271,7 +274,7 @@ pca_controls <- div(
       sliderInput('pca_k', NULL, min = 1, max = K_max, value = rec_K, step = 1, width = '100%'),
       numericInput('pca_k_num', NULL, value = rec_K, min = 1, max = K_max, width = '80px')),
   p(class = 'pca-sub', style = 'font-size: 12.5px; margin: 0;',
-    paste0('Scores used to compare shoes. K = ', rec_K, ' works best (panel C).'))
+    paste0('Scores used to compare shoes. K = ', rec_K, ' is the smallest K that matches about as well as any K (panel C).'))
 )
 
 # ---- 위쪽 오른쪽: 결과 ----
@@ -347,6 +350,9 @@ pca_main <- div(
           plotOutput('pca_rate_plot',   height = '220px', click = 'pca_kclick_3')),
       p(class = 'pca-sub', style = 'margin-top: 4px;', 'Click any point on a line to see its value on all three charts.'),
       pca_say('pca_k_say'),
+      p(class = 'pca-sub', style = 'margin-top: 6px;',
+        'Note: the eigenshoes were found from the same 2,000 shoes we search, so the match rate is slightly optimistic. ',
+        'The test photos were never used to find the eigenshoes.'),
       div(class = 'pca-grid2', style = 'margin-top: 12px;',
           div(strong('Why PC1 comes first'), plotOutput('pca_strip_plot', height = '200px'),
               p(class = 'pca-sub', 'Shoes spread out most on PC1, then PC2, then PC3. The spread (variance) is each eigenvalue, so PCA sorts PCs by it.')),
@@ -452,10 +458,14 @@ pca_server <- function(input, output, session) {
   slider_sd <- debounce(reactive(sapply(1:3, function(j) input[[paste0('pca_s_', j)]])), 300)
 
   # ================= 디자인 =================
-  # 디자인 = 출발점 점수에서 PC1~PC3만 슬라이더 값으로 바꾼 것 (PC4 이후는 출발점 디테일 유지)
+  # PC1~PC3만 슬라이더로 바꾸고, PC4 이후는 출발점 디테일 유지
+  # 출발점에서 슬라이더가 놓인 위치 (0.1 SD 단위, -3 ~ +3)
+  start_slider <- reactive(round(pmin(pmax(start()$scores[1:3] / shoe_pca$sdev[1:3], -3), 3), 1))
+
+  # 디자인 = 출발점 점수 + 슬라이더를 움직인 만큼(SD x 표준편차). 안 움직이면 출발점과 정확히 같음
   design_full <- reactive({
     s <- start()$scores
-    s[1:3] <- slider_sd() * shoe_pca$sdev[1:3]
+    s[1:3] <- s[1:3] + (slider_sd() - start_slider()) * shoe_pca$sdev[1:3]
     s
   })
   design_K      <- reactive(design_full()[1:K()])
@@ -505,8 +515,7 @@ pca_server <- function(input, output, session) {
 
   output$pca_badges <- renderUI({
     s <- start()
-    start_sd <- round(pmin(pmax(s$scores[1:3] / shoe_pca$sdev[1:3], -3), 3), 1)   # 출발점의 슬라이더 위치
-    changed  <- round(slider_sd() - start_sd, 1)
+    changed  <- round(slider_sd() - start_slider(), 1)
     moves <- which(abs(changed) >= 0.1)
     div(class = 'pca-badges',
         span(class = 'pca-badge', paste0('Looks like: ', matches()$category[1])),
@@ -636,8 +645,7 @@ pca_server <- function(input, output, session) {
       geom_segment(data = top, aes(x = from_x, y = from_y, xend = PC1, yend = PC2),
                    color = main_color, linewidth = 0.8) +
       geom_point(data = top, shape = 21, fill = main_color, color = 'white', size = 3.5, stroke = 1)
-    start_sd <- round(pmin(pmax(st / shoe_pca$sdev[1:2], -3), 3), 1)
-    if (any(abs(slider_sd()[1:2] - start_sd) >= 0.1)) {   # 출발점에서 움직였으면 출발점과 화살표 표시
+    if (any(abs(slider_sd()[1:2] - start_slider()[1:2]) >= 0.1)) {   # 출발점에서 움직였으면 출발점과 화살표 표시
       p <- p + annotate('point', x = st[1], y = st[2], shape = 21, fill = 'white', color = 'black', size = 4, stroke = 1.2) +
         annotate('segment', x = st[1], y = st[2], xend = me[1], yend = me[2],
                  linetype = 'dashed', color = 'grey30', arrow = grid::arrow(length = grid::unit(0.25, 'cm')))
@@ -689,7 +697,7 @@ pca_server <- function(input, output, session) {
     k <- K()
     cards <- list(
       metric_card(paste0('Variance kept (K = ', k, ')'), paste0(round(cumulative_var[k] * 100, 1), '%')),
-      metric_card('Best match same category', paste0(round(match_rate_at(k) * 100), '%')),
+      metric_card('Best match same category', rate_text(k)),
       metric_card('Numbers per shoe', paste0(k, ' vs 4,096')))
     if (!is.null(selfcheck)) cards <- c(cards, list(metric_card('Test photos correct', paste0(test_correct(), ' of ', nrow(selfcheck)))))
     div(class = if (is.null(selfcheck)) 'pca-grid3' else 'pca-grid4', cards)
@@ -754,7 +762,7 @@ pca_server <- function(input, output, session) {
       annotate('text', x = K_max, y = results$pixel_rate * 100, label = 'all pixels', hjust = 1, vjust = 1.5, size = 3.8) +
       geom_line(color = main_color, linewidth = 1) + geom_point(color = main_color, size = 2) +
       geom_vline(xintercept = k, linetype = 'dashed') +
-      k_label(k, y, paste0(round(y), '%')) +
+      k_label(k, y, rate_text(k)) +
       (if (ck() > 0) click_mark(ck(), match_rate_at(ck()) * 100,
                                 paste0('K = ', ck(), ': ', round(match_rate_at(ck()) * 100, 1), '%'))) +
       labs(title = 'Best match same category', x = 'K', y = '%') + pca_theme
