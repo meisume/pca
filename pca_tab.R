@@ -146,6 +146,9 @@ show_signed <- function(values, title = '', cex = 1.2) {
 }
 
 
+# 그림 수식용: 방금 그린 그림의 오른쪽 빈칸에 기호(+, ×, =, →)를 씀
+add_symbol <- function(symbol) mtext(symbol, side = 4, line = 0.3, las = 1, cex = 1.8, col = 'grey30')
+
 # ---- 화면 조각 ----
 metric_card <- function(label, value) {
   div(class = 'pca-metric', div(class = 'pca-metric-label', label), div(class = 'pca-metric-value', value))
@@ -548,28 +551,32 @@ pca_server <- function(input, output, session) {
   output$pca_eigen_plot <- renderPlot({
     examples <- c(which(shoes_meta$category == 'Boots')[1], which(shoes_meta$category == 'Sandals')[1],
                   which(shoes_meta$category == 'Shoes')[1])
-    par(mfrow = c(1, 6), mar = c(0.5, 0.4, 3, 0.4))
+    par(mfrow = c(1, 6), mar = c(0.5, 0.4, 3, 2.2))
     for (id in examples) show_signed(read_catalogue_shoe(id) - shoe_pca$center, paste0('#', id, ' - avg'), cex = 1)
-    for (j in 1:3) show_signed(shoe_pca$rotation[, j], paste0(if (j == 1) '-> ' else '', 'v', j, ' (', round(explained_var[j] * 100, 1), '%)'), cex = 1)
+    add_symbol('→')                                # 사진들 → 가장 많이 퍼지는 방향
+    for (j in 1:3) show_signed(shoe_pca$rotation[, j], paste0('v', j, ' (', round(explained_var[j] * 100, 1), '%)'), cex = 1)
   })
 
   # 단계 2: (디자인 - 평균) x v1 = 픽셀별 곱 → 다 더하면 점수 1
   output$pca_inner_plot <- renderPlot({
     difference <- design_pixels() - shoe_pca$center
     product    <- difference * shoe_pca$rotation[, 1]
-    par(mfrow = c(1, 3), mar = c(0.5, 0.5, 3.5, 0.5))
-    show_signed(difference, 'your design - avg', cex = 1)
-    show_signed(shoe_pca$rotation[, 1], 'x  v1', cex = 1)
-    show_signed(product, paste0('=  add up: ', round(sum(product), 1), '\n(PC1 slider ', round(sum(product) / shoe_pca$sdev[1], 1), ' SD)'), cex = 1)
+    par(mfrow = c(1, 3), mar = c(0.5, 0.5, 3.5, 2.2))
+    show_signed(difference, 'your design - avg', cex = 1);  add_symbol('×')
+    show_signed(shoe_pca$rotation[, 1], 'v1', cex = 1);     add_symbol('=')
+    show_signed(product, paste0('add up: ', round(sum(product), 1), '\n(PC1 slider ', round(sum(product) / shoe_pca$sdev[1], 1), ' SD)'), cex = 1)
   })
 
   # 단계 3: 평균 + 점수 x 고유신발 + ... = 디자인
   output$pca_decomp_plot <- renderPlot({
     s <- design_K()
-    par(mfrow = c(1, 5), mar = c(0.5, 0.5, 3, 0.5))
-    show_shoe(shoe_pca$center, 'avg', cex = 1)
-    for (j in 1:3) show_signed(s[j] * shoe_pca$rotation[, j], paste0('+  ', round(s[j], 1), ' x v', j), cex = 1)
-    show_shoe(design_pixels(), '+ ... =  design', highlight = TRUE, cex = 1)
+    par(mfrow = c(1, 5), mar = c(0.5, 0.5, 3, 2.2))
+    show_shoe(shoe_pca$center, 'avg', cex = 1);  add_symbol('+')
+    for (j in 1:3) {
+      show_signed(s[j] * shoe_pca$rotation[, j], paste0(round(s[j], 1), ' x v', j), cex = 1)
+      add_symbol(if (j < 3) '+' else '+…=')
+    }
+    show_shoe(design_pixels(), 'design', highlight = TRUE, cex = 1)
   })
 
   # 단계 4: 디자인 vs best match (둘 다 K로 복원) → PC별 (차이)^2 → 더하고 루트 = d
@@ -580,12 +587,13 @@ pca_server <- function(input, output, session) {
     b    <- shoe_pca$x[best, 1:k]
     diff_sq <- unname((s - b)^2)                   # PC마다 (차이)^2
     d <- sqrt(sum(diff_sq))
-    par(mfrow = c(1, 4), mar = c(3, 2, 3, 0.5))
-    show_shoe(design_pixels(), paste0('your design (K = ', k, ')'), highlight = TRUE, cex = 1)
-    show_shoe(rebuild_shoe(b), paste0('vs  best match #', best), cex = 1)
+    par(mfrow = c(1, 4), mar = c(3, 2, 3, 2.2))
+    show_shoe(design_pixels(), paste0('your design (K = ', k, ')'), highlight = TRUE, cex = 1);  add_symbol('vs')
+    show_shoe(rebuild_shoe(b), paste0('best match #', best), cex = 1);                          add_symbol('→')
     pc_labels <- ifelse(1:k <= 5 | 1:k == k, 1:k, '')    # x축: 1~5와 마지막 PC만 번호 표시
     barplot(diff_sq, names.arg = pc_labels, col = main_color, border = NA, las = 1, cex.names = 0.75,
             main = '(difference)² on each PC', cex.main = 1)
+    add_symbol('→')
     plot.new()
     text(0.5, 0.65, paste0('add up = ', round(sum(diff_sq), 1)), cex = 1.25)
     text(0.5, 0.40, paste0('d = √', round(sum(diff_sq), 1), ' = ', round(d, 2)), cex = 1.45, col = main_color, font = 2)
