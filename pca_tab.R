@@ -191,7 +191,8 @@ pca_css <- "
 .pca-studio { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 24px; }
 .pca-studio > .pca-side { border-right: 1px solid #eee; padding-right: 20px; }
 .pca-side .pca-btn-row .form-group { margin-bottom: 0; }
-.pca-steps2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.pca-steps2 { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 14px; }
+.pca-step-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); gap: 16px; align-items: center; }
 .pca-step-formula { font-size: 19px; }
 .pca-step ul { font-size: 14px; margin: 6px 0 0; padding-left: 18px; }
 .pca-step li { margin-bottom: 2px; }
@@ -221,12 +222,12 @@ pca_css <- "
 pca_say <- function(id) div(class = 'pca-say', textOutput(id, inline = TRUE))
 
 # 파이프라인 한 단계: 제목 + 수식 + 그림 + 그림 설명
-pca_step <- function(title, tex, plot_id, info_id, height = '130px') {
-  div(class = 'pca-step',
-      div(class = 'pca-step-title', title),
-      div(class = 'pca-step-formula', p(tex)),
-      if (!is.null(plot_id)) plotOutput(plot_id, height = height),
-      uiOutput(info_id))     # "우리 그림에서는" 설명 (항목별)
+pca_step <- function(title, tex, plot_id, note) {
+  div(class = 'pca-step pca-step-row',
+      div(div(class = 'pca-step-title', title),
+          div(class = 'pca-step-formula', p(tex)),
+          p(class = 'pca-sub', note)),
+      plotOutput(plot_id, height = '150px'))
 }
 
 # ---- 위쪽 왼쪽: 조작 ----
@@ -307,10 +308,14 @@ pca_main <- div(
       uiOutput('pca_clicked_ui'),
       pca_say('pca_dist_say'),
       div(class = 'pca-steps2',
-          pca_step('1. Eigenshoes', '$$S\\,\\mathbf{v}_j = \\lambda_j \\mathbf{v}_j$$', 'pca_eigen_plot', 'pca_step1_info'),
-          pca_step('2. Scores', '$$\\text{score}_j = (\\mathbf{x} - \\bar{\\mathbf{x}}) \\cdot \\mathbf{v}_j$$', 'pca_inner_plot', 'pca_step2_info'),
-          pca_step('3. Rebuild', '$$\\hat{\\mathbf{x}} = \\bar{\\mathbf{x}} + \\textstyle\\sum_j \\text{score}_j \\mathbf{v}_j$$', 'pca_decomp_plot', 'pca_step3_info'),
-          pca_step('4. Distance', '$$d = \\sqrt{\\textstyle\\sum_{j=1}^{K} (\\text{score}_j^{\\,\\text{design}} - \\text{score}_j^{\\,\\text{shoe}})^2}$$', NULL, 'pca_step4_info'))
+          pca_step('1. Eigenshoes', '$$S\\,\\mathbf{v}_j = \\lambda_j \\mathbf{v}_j$$', 'pca_eigen_plot',
+                   'Take every shoe minus the average, find the directions where the 2,000 shoes spread out most.'),
+          pca_step('2. Scores', '$$\\text{score}_j = (\\mathbf{x} - \\bar{\\mathbf{x}}) \\cdot \\mathbf{v}_j$$', 'pca_inner_plot',
+                   'Multiply pixel by pixel and add up. The sum is where your design sits on the PC1 axis of the map.'),
+          pca_step('3. Rebuild', '$$\\hat{\\mathbf{x}} = \\bar{\\mathbf{x}} + \\textstyle\\sum_j \\text{score}_j \\mathbf{v}_j$$', 'pca_decomp_plot',
+                   'The sliders set the scores. Average + score x eigenshoe, added up = your design.'),
+          pca_step('4. Distance', '$$d = \\sqrt{\\textstyle\\sum_{j=1}^{K} (\\text{score}_j^{\\,\\text{design}} - \\text{score}_j^{\\,\\text{shoe}})^2}$$', 'pca_dist_plot',
+                   'Score difference on each PC, squared, added up, square root. The smallest d is the best match.'))
     ),
 
     # ---- B ----
@@ -524,27 +529,32 @@ pca_server <- function(input, output, session) {
 
   # ================= A. How it works =================
   output$pca_eigen_plot <- renderPlot({
-    par(mfrow = c(1, 3), mar = c(0.5, 0.5, 2, 0.5))
-    for (j in 1:3) show_signed(shoe_pca$rotation[, j], paste0('v', j), cex = 1)
+    examples <- sapply(c('Boots', 'Sandals', 'Shoes'), function(ct) which(shoes_meta$category == ct)[1])
+    layout(matrix(1:8, nrow = 1), widths = c(3, 3, 3, 1.2, 2.4, 3, 3, 3))
+    par(mar = c(0.5, 0.4, 3, 0.4))
+    for (id in examples) show_signed(read_catalogue_shoe(id) - shoe_pca$center, paste0('#', id, ' - avg'), cex = 1)
+    show_symbol('...', cex = 1.6)
+    show_symbol('largest\nspread\n->', cex = 1.1)
+    for (j in 1:3) show_signed(shoe_pca$rotation[, j], paste0('v', j, '  (', round(explained_var[j] * 100, 1), '%)'), cex = 1)
   }) |> bindCache('eigen')
 
   output$pca_inner_plot <- renderPlot({
     difference <- design_pixels() - shoe_pca$center
     product    <- difference * shoe_pca$rotation[, 1]
     layout(matrix(1:5, nrow = 1), widths = c(3, 0.7, 3, 0.7, 3))
-    par(mar = c(0.5, 0.3, 2, 0.3))
-    show_signed(difference, 'x - avg', cex = 1)
+    par(mar = c(0.5, 0.3, 3.5, 0.3))
+    show_signed(difference, 'your design - avg', cex = 1)
     show_symbol('x', cex = 1.4)
     show_signed(shoe_pca$rotation[, 1], 'v1', cex = 1)
     show_symbol('=', cex = 1.4)
-    show_signed(product, paste0('sum = ', round(sum(product), 1)), cex = 1)
+    show_signed(product, paste0('add up = ', round(sum(product), 1), '\n= PC1 slider ', round(sum(product) / shoe_pca$sdev[1], 1), ' SD'), cex = 1)
   }) |> bindCache(design_key())
 
   output$pca_decomp_plot <- renderPlot({
     s <- design_K()
     n_show <- min(3, length(s))
     layout(matrix(1:(2 * n_show + 3), nrow = 1), widths = c(3, rep(c(0.7, 3), n_show), 1.1, 3))
-    par(mar = c(0.5, 0.3, 2, 0.3))
+    par(mar = c(0.5, 0.3, 3, 0.3))
     show_shoe(shoe_pca$center, 'avg', cex = 1)
     for (j in 1:n_show) {
       show_symbol('+', cex = 1.4)
@@ -554,72 +564,29 @@ pca_server <- function(input, output, session) {
     show_shoe(design_pixels(), 'design', highlight = TRUE, cex = 1)
   }) |> bindCache(design_key())
 
+  output$pca_dist_plot <- renderPlot({
+    s <- design_K()
+    m <- matches()
+    b <- shoe_pca$x[m$id[1], seq_along(s)]
+    sq <- (s - b)^2
+    layout(matrix(1:6, nrow = 1), widths = c(3, 0.9, 3, 0.9, 6, 3))
+    par(mar = c(0.5, 0.4, 3, 0.4))
+    show_shoe(design_pixels(), 'your design', highlight = TRUE, cex = 1)
+    show_symbol('vs', cex = 1.4)
+    show_shoe(read_catalogue_shoe(m$id[1]), paste0('best match #', m$id[1]), cex = 1)
+    show_symbol('->', cex = 1.4)
+    par(mar = c(3, 3, 3, 0.5))
+    barplot(sq, col = main_color, border = NA, names.arg = ifelse(seq_along(sq) <= 3, paste0('PC', seq_along(sq)), ''),
+            main = paste0('(difference)^2 on each of K = ', length(s), ' PCs'), cex.main = 1, cex.names = 0.8, las = 1)
+    par(mar = c(0.5, 0.4, 3, 0.4))
+    show_symbol(paste0('add up = ', round(sum(sq), 1), '\nd = sqrt(', round(sum(sq), 1), ')\n= ', round(sqrt(sum(sq)), 2)), cex = 1.2)
+  }) |> bindCache(design_key())
+
   output$pca_dist_say <- renderText({
     m <- matches()
     paste0('Closest shoe: #', m$id[1], ' (', m$category[1], '), d = ', round(m$distance[1], 2), '. ',
            'The map shows only PC1 and PC2, but d uses all K = ', K(), ' scores, ',
            'so the closest-looking dot is not always the best match. Click any dot to start from that shoe.')
-  })
-
-
-  # ---- 단계별 "우리 그림에서는" 설명 ----
-  output$pca_step1_info <- renderUI({
-    tags$ul(
-      tags$li(HTML('x<sub>i</sub> = each of the 2,000 catalogue photos, x&#772; = the average shoe')),
-      tags$li('S = 4096 x 4096 covariance: which pixels get brighter or darker together'),
-      tags$li('v1, v2, v3 = the three pictures above (white = +, black = -)'),
-      tags$li(paste0('lambda = variance along each v: ',
-                     paste0('lambda', 1:3, ' = ', round(shoe_pca$sdev[1:3]^2, 1),
-                            ' (', round(explained_var[1:3] * 100, 1), '%)', collapse = ', '))),
-      tags$li('v1, v2 are the axes of the map above'))
-  })
-
-  output$pca_step2_info <- renderUI({
-    s1 <- design_K()[1]
-    tags$ul(
-      tags$li(HTML('x = your design; x - x&#772; = picture 1')),
-      tags$li('v1 = picture 2; multiply pixel by pixel = picture 3'),
-      tags$li(paste0('add up all 4,096 products: score 1 = ', round(s1, 1))),
-      tags$li(paste0('on the PC1 slider: ', round(s1, 1), ' / ', round(shoe_pca$sdev[1], 1),
-                     ' (1 SD) = ', round(s1 / shoe_pca$sdev[1], 1), ' SD')),
-      tags$li('= the left-right position of the diamond on the map'))
-  })
-
-  output$pca_step3_info <- renderUI({
-    s <- design_K()
-    n_show <- min(3, length(s))
-    from_start <- if (start()$key == 'avg') 'are 0 (average start)' else paste0('come from the start (', start()$label, ')')
-    tags$ul(
-      lapply(1:n_show, function(j) {
-        tags$li(paste0('score ', j, ' = ', round(s[j], 1), '  (PC', j, ' slider: ',
-                       round(s[j] / shoe_pca$sdev[j], 1), ' SD)  ->  ', round(s[j], 1), ' x v', j))
-      }),
-      if (length(s) > 3) tags$li(paste0('scores 4 to ', length(s), ' ', from_start)),
-      tags$li('average + all of these = your design (purple box)'))
-  })
-
-  output$pca_step4_info <- renderUI({
-    s <- design_K()
-    k <- length(s)
-    best <- matches()$id[1]
-    b <- shoe_pca$x[best, 1:k]
-    sq <- (s - b)^2
-    n_show <- min(3, k)
-    rows <- lapply(1:n_show, function(j) {
-      tags$tr(tags$td(paste0('PC', j)), tags$td(round(s[j], 1)), tags$td(round(b[j], 1)), tags$td(round(sq[j], 2)))
-    })
-    if (k > n_show) {
-      rows <- c(rows, list(tags$tr(tags$td(paste0('PC4 to PC', k)), tags$td('...'), tags$td('...'),
-                                   tags$td(round(sum(sq[(n_show + 1):k]), 2)))))
-    }
-    tagList(
-      tags$table(
-        tags$tr(tags$th(''), tags$th('Your design'), tags$th(paste0('Best #', best)), tags$th('difference^2')),
-        rows,
-        tags$tr(tags$td(strong('Sum')), tags$td(''), tags$td(''), tags$td(strong(round(sum(sq), 2))))),
-      tags$ul(
-        tags$li(paste0('d = sqrt(', round(sum(sq), 2), ') = ', round(sqrt(sum(sq)), 2), ', the smallest of all 2,000 shoes')),
-        tags$li('on the map: the length of the line to the best match, but over all K axes')))
   })
 
 
