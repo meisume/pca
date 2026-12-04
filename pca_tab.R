@@ -83,7 +83,8 @@ rebuild_shoe <- function(scores) {
 # 거리: 모든 신발까지 sqrt( sum (내 점수 - 신발 점수)^2 )
 all_distances <- function(scores, exclude = NULL) {
   K <- length(scores)
-  d <- sqrt(colSums((t(shoe_pca$x[, 1:K, drop = FALSE]) - scores)^2))
+  differences <- sweep(shoe_pca$x[, 1:K, drop = FALSE], 2, scores)   # 각 신발 점수 - 내 점수 (P2 7-4와 같은 방식)
+  d <- sqrt(rowSums(differences^2))
   if (!is.null(exclude)) d[exclude] <- Inf    # 출발 신발 자신은 제외
   d
 }
@@ -116,22 +117,18 @@ transform_shoe <- function(pixels, type) {
 # 업로드 사진 → 카탈로그와 같은 64x64 흑백
 photo_to_pixels <- function(path, name = path) {
   img <- if (tolower(tools::file_ext(name)) == 'png') readPNG(path) else readJPEG(path)
-  if (length(dim(img)) == 3) {                          # 컬러 → 흑백 (투명한 곳은 흰색)
-    n_ch <- dim(img)[3]
-    gray <- if (n_ch >= 3) 0.299 * img[, , 1] + 0.587 * img[, , 2] + 0.114 * img[, , 3] else img[, , 1]
-    if (n_ch %in% c(2, 4)) gray <- gray * img[, , n_ch] + (1 - img[, , n_ch])
-    img <- gray
+  if (length(dim(img)) == 3) {                     # 컬러 사진이면
+    if (dim(img)[3] == 4) {                        # 투명한 곳은 흰색으로
+      clear <- img[, , 4] == 0
+      for (ch in 1:3) img[, , ch][clear] <- 1
+    }
+    img <- (img[, , 1] + img[, , 2] + img[, , 3]) / 3   # R, G, B 평균 = 흑백
   }
-  h <- nrow(img); w <- ncol(img); s <- max(h, w)        # 흰 여백으로 정사각형
+  s <- max(dim(img))                               # 흰 여백을 붙여 정사각형으로 (신발이 찌그러지지 않게)
   square <- matrix(1, s, s)
-  square[(s - h) %/% 2 + 1:h, (s - w) %/% 2 + 1:w] <- img
-  if (s < 64) {                                         # 아주 작은 사진은 늘리기
-    idx <- ceiling(1:64 * s / 64)
-    return(as.vector(square[idx, idx]))
-  }
-  A <- outer(1:64, ceiling(1:s * 64 / s), '==') * 1     # 64칸으로 나눠 평균
-  A <- A / rowSums(A)
-  as.vector(A %*% square %*% t(A))
+  square[(s - nrow(img)) %/% 2 + 1:nrow(img), (s - ncol(img)) %/% 2 + 1:ncol(img)] <- img
+  pick <- round(seq(1, s, length.out = 64))        # 64줄, 64칸만 골라서 64 x 64로 줄이기
+  as.vector(square[pick, pick])
 }
 
 # ---- 그림 그리기 ----
@@ -144,13 +141,10 @@ show_shoe <- function(pixels, title = '', highlight = FALSE, cex = 1.2) {
 # +/- 값 그림: 회색 = 0, 흰색 = +, 검은색 = - (전부 0이면 회색)
 show_signed <- function(values, title = '', cex = 1.2) {
   scale <- max(abs(values))
-  show_shoe(0.5 + if (scale < 1e-9) 0 * values else values / (2 * scale), title, cex = cex)
+  if (scale == 0) scale <- 1                       # 전부 0이면 그냥 회색
+  show_shoe(0.5 + values / (2 * scale), title, cex = cex)
 }
 
-show_symbol <- function(symbol, cex = 2) {
-  plot.new()
-  text(0.5, 0.5, symbol, cex = cex, col = 'grey30')
-}
 
 # ---- 화면 조각 ----
 metric_card <- function(label, value) {
@@ -428,17 +422,13 @@ pca_server <- function(input, output, session) {
   # -------------------------------------------------------------------
   # 3-2. K (슬라이더 ↔ 숫자 칸 연동)
   # -------------------------------------------------------------------
-  observeEvent(input$pca_k, {
-    if (!identical(as.integer(input$pca_k_num), as.integer(input$pca_k)))
-      updateNumericInput(session, 'pca_k_num', value = input$pca_k)
-  })
+  observeEvent(input$pca_k, updateNumericInput(session, 'pca_k_num', value = input$pca_k))
   observeEvent(input$pca_k_num, {
     v <- input$pca_k_num
-    if (!is.na(v) && v >= 1 && v <= K_max && round(v) != input$pca_k)
-      updateSliderInput(session, 'pca_k', value = round(v))
+    if (!is.na(v) && v >= 1 && v <= K_max) updateSliderInput(session, 'pca_k', value = round(v))
   })
 
-  # 효율: 슬라이더를 끄는 동안 계속 다시 그리지 않도록, 멈춘 뒤에 반영
+  # 효율: 슬라이더를 움직이는 동안은 기다렸다가, 멈추면 그때 한 번만 다시 계산 (debounce)
   K         <- debounce(reactive(as.integer(input$pca_k)), 400)
   slider_sd <- debounce(reactive(sapply(1:3, function(j) input[[paste0('pca_s_', j)]])), 300)
 
@@ -458,16 +448,13 @@ pca_server <- function(input, output, session) {
   distances <- reactive(all_distances(design_K(), exclude = start()$id))
   matches   <- reactive(top_shoes(distances()))
 
-  # 효율: 같은 디자인이면 그린 그림을 다시 쓰기 위한 이름표
-  design_key <- reactive(paste(start()$key, paste(slider_sd(), collapse = '_'), K()))
-
   # -------------------------------------------------------------------
   # 3-4. 위쪽 카드: 조작 + 결과
   # -------------------------------------------------------------------
   # 슬라이더 양 끝 그림 (-2 SD, +2 SD)
   lapply(1:3, function(j) {
-    output[[paste0('pca_lo_', j)]] <- renderPlot({ par(mar = rep(0, 4)); show_shoe(pc_shoe(j, -2)) }) |> bindCache('lo', j)
-    output[[paste0('pca_hi_', j)]] <- renderPlot({ par(mar = rep(0, 4)); show_shoe(pc_shoe(j,  2)) }) |> bindCache('hi', j)
+    output[[paste0('pca_lo_', j)]] <- renderPlot({ par(mar = rep(0, 4)); show_shoe(pc_shoe(j, -2)) })
+    output[[paste0('pca_hi_', j)]] <- renderPlot({ par(mar = rep(0, 4)); show_shoe(pc_shoe(j,  2)) })
   })
 
   # Start | Your design | What changed
@@ -477,7 +464,7 @@ pca_server <- function(input, output, session) {
     show_shoe(if (!is.null(s$pixels)) s$pixels else start_rebuilt(), 'Start', cex = 1.3)
     show_shoe(design_pixels(), 'Your design', highlight = TRUE, cex = 1.3)
     show_signed(design_pixels() - start_rebuilt(), 'What changed', cex = 1.3)
-  }) |> bindCache(design_key())
+  })
 
   output$pca_top5_plot <- renderPlot({
     m <- matches()
@@ -486,7 +473,7 @@ pca_server <- function(input, output, session) {
       show_shoe(read_catalogue_shoe(m$id[i]), paste0('#', m$id[i], ' ', m$category[i], '\nd = ', round(m$distance[i], 2)),
                 highlight = (i == 1), cex = 1)
     }
-  }) |> bindCache(design_key())
+  })
 
   output$pca_badges <- renderUI({
     changed <- round(slider_sd() - start_slider(), 1)
@@ -532,7 +519,7 @@ pca_server <- function(input, output, session) {
       scale_color_manual(values = cat_colors) +
       labs(x = paste0('PC1 score (', pc_names[1], ')'), y = paste0('PC2 score (', pc_names[2], ')'), color = NULL) +
       pca_theme + theme(legend.position = 'top', axis.title = element_text(size = 12))
-  }) |> bindCache(design_key())
+  })
 
   # 지도에서 점 클릭 → 그 신발 정보 + "여기서 시작"
   clicked_id <- reactiveVal(NULL)
@@ -565,42 +552,31 @@ pca_server <- function(input, output, session) {
 
   # 단계 1: (신발 - 평균) 예시 → 가장 많이 퍼지는 방향 → v1, v2, v3
   output$pca_eigen_plot <- renderPlot({
-    examples <- sapply(c('Boots', 'Sandals', 'Shoes'), function(ct) which(shoes_meta$category == ct)[1])
-    layout(matrix(1:8, nrow = 1), widths = c(3, 3, 3, 1.2, 2.4, 3, 3, 3))
-    par(mar = c(0.5, 0.4, 3, 0.4))
+    examples <- c(which(shoes_meta$category == 'Boots')[1], which(shoes_meta$category == 'Sandals')[1],
+                  which(shoes_meta$category == 'Shoes')[1])
+    par(mfrow = c(1, 6), mar = c(0.5, 0.4, 3, 0.4))
     for (id in examples) show_signed(read_catalogue_shoe(id) - shoe_pca$center, paste0('#', id, ' - avg'), cex = 1)
-    show_symbol('...', cex = 1.6)
-    show_symbol('largest\nspread\n->', cex = 1.1)
-    for (j in 1:3) show_signed(shoe_pca$rotation[, j], paste0('v', j, '  (', round(explained_var[j] * 100, 1), '%)'), cex = 1)
-  }) |> bindCache('eigen')
+    for (j in 1:3) show_signed(shoe_pca$rotation[, j], paste0(if (j == 1) '-> ' else '', 'v', j, ' (', round(explained_var[j] * 100, 1), '%)'), cex = 1)
+  })
 
   # 단계 2: (디자인 - 평균) x v1 = 픽셀별 곱 → 다 더하면 점수 1
   output$pca_inner_plot <- renderPlot({
     difference <- design_pixels() - shoe_pca$center
     product    <- difference * shoe_pca$rotation[, 1]
-    layout(matrix(1:5, nrow = 1), widths = c(3, 0.7, 3, 0.7, 3))
-    par(mar = c(0.5, 0.3, 3.5, 0.3))
+    par(mfrow = c(1, 3), mar = c(0.5, 0.5, 3.5, 0.5))
     show_signed(difference, 'your design - avg', cex = 1)
-    show_symbol('x', cex = 1.4)
-    show_signed(shoe_pca$rotation[, 1], 'v1', cex = 1)
-    show_symbol('=', cex = 1.4)
-    show_signed(product, paste0('add up = ', round(sum(product), 1), '\n= PC1 slider ', round(sum(product) / shoe_pca$sdev[1], 1), ' SD'), cex = 1)
-  }) |> bindCache(design_key())
+    show_signed(shoe_pca$rotation[, 1], 'x  v1', cex = 1)
+    show_signed(product, paste0('=  add up: ', round(sum(product), 1), '\n(PC1 slider ', round(sum(product) / shoe_pca$sdev[1], 1), ' SD)'), cex = 1)
+  })
 
   # 단계 3: 평균 + 점수 x 고유신발 + ... = 디자인
   output$pca_decomp_plot <- renderPlot({
     s <- design_K()
-    n_show <- min(3, length(s))
-    layout(matrix(1:(2 * n_show + 3), nrow = 1), widths = c(3, rep(c(0.7, 3), n_show), 1.1, 3))
-    par(mar = c(0.5, 0.3, 3, 0.3))
+    par(mfrow = c(1, 5), mar = c(0.5, 0.5, 3, 0.5))
     show_shoe(shoe_pca$center, 'avg', cex = 1)
-    for (j in 1:n_show) {
-      show_symbol('+', cex = 1.4)
-      show_signed(s[j] * shoe_pca$rotation[, j], paste0(round(s[j], 1), ' v', j), cex = 1)
-    }
-    show_symbol(if (length(s) > n_show) '+...=' else '=', cex = 1.2)
-    show_shoe(design_pixels(), 'design', highlight = TRUE, cex = 1)
-  }) |> bindCache(design_key())
+    for (j in 1:3) show_signed(s[j] * shoe_pca$rotation[, j], paste0('+  ', round(s[j], 1), ' x v', j), cex = 1)
+    show_shoe(design_pixels(), '+ ... =  design', highlight = TRUE, cex = 1)
+  })
 
   # 단계 4: 디자인 vs best match (둘 다 K로 복원) → PC별 (차이)^2 → 더하고 루트 = d
   output$pca_dist_plot <- renderPlot({
@@ -608,26 +584,18 @@ pca_server <- function(input, output, session) {
     k    <- length(s)
     best <- matches()$id[1]
     b    <- shoe_pca$x[best, 1:k]
-    sq   <- unname((s - b)^2)
-    layout(matrix(1:6, nrow = 1), widths = c(3, 0.9, 3, 0.9, 6, 3))
-    par(mar = c(0.5, 0.4, 3, 0.4))
-    show_shoe(design_pixels(), paste0('your design\n(K = ', k, ')'), highlight = TRUE, cex = 1)
-    show_symbol('vs', cex = 1.4)
-    show_shoe(rebuild_shoe(b), paste0('best match #', best, '\n(rebuilt, K = ', k, ')'), cex = 1)
-    show_symbol('->', cex = 1.4)
-    par(mar = c(3.5, 3, 3, 0.5))
-    bp <- barplot(sq, col = main_color, border = NA, space = 0.35, las = 1, cex.axis = 0.8,
-                  main = bquote((difference)^2 ~ 'on each PC'), cex.main = 1)
-    show_at <- unique(c(1:min(5, k), k))                             # x축: 1~5와 마지막 PC만
-    axis(1, at = bp[show_at], labels = show_at, tick = FALSE, cex.axis = 0.75, line = -0.8, gap.axis = 0)
-    if (k > 6) axis(1, at = mean(bp[c(6, k - 1)]), labels = '...', tick = FALSE, cex.axis = 0.9, line = -0.8)
-    mtext('PC', side = 1, line = 1.6, cex = 0.75, col = 'grey40')
-    par(mar = c(0.5, 0.4, 3, 0.4))
-    total <- round(sum(sq), 1)
+    diff_sq <- unname((s - b)^2)                   # PC마다 (차이)^2
+    d <- sqrt(sum(diff_sq))
+    par(mfrow = c(1, 4), mar = c(3, 2, 3, 0.5))
+    show_shoe(design_pixels(), paste0('your design (K = ', k, ')'), highlight = TRUE, cex = 1)
+    show_shoe(rebuild_shoe(b), paste0('vs  best match #', best), cex = 1)
+    pc_labels <- ifelse(1:k <= 5 | 1:k == k, 1:k, '')    # x축: 1~5와 마지막 PC만 번호 표시
+    barplot(diff_sq, names.arg = pc_labels, col = main_color, border = NA, las = 1, cex.names = 0.75,
+            main = '(difference)² on each PC', cex.main = 1)
     plot.new()
-    text(0.5, 0.72, paste0('add up = ', total), cex = 1.25, col = 'grey20')
-    text(0.5, 0.38, bquote(d == sqrt(.(total)) ~ '=' ~ .(round(sqrt(sum(sq)), 2))), cex = 1.45, col = main_color, font = 2)
-  }) |> bindCache(design_key())
+    text(0.5, 0.65, paste0('add up = ', round(sum(diff_sq), 1)), cex = 1.25)
+    text(0.5, 0.40, paste0('d = √', round(sum(diff_sq), 1), ' = ', round(d, 2)), cex = 1.45, col = main_color, font = 2)
+  })
 
   # -------------------------------------------------------------------
   # 3-6. 패널 B: What each PC means
@@ -636,7 +604,7 @@ pca_server <- function(input, output, session) {
     j <- as.integer(input$pca_pc)
     par(mfrow = c(1, 5), mar = c(0.5, 0.5, 2.5, 0.5))
     for (c in -2:2) show_shoe(pc_shoe(j, c), if (c == 0) 'Average' else paste0(ifelse(c > 0, '+', ''), c, ' SD'), cex = 1)
-  }) |> bindCache(input$pca_pc)
+  })
 
   output$pca_pc_box <- renderPlot({
     j <- as.integer(input$pca_pc)
@@ -647,7 +615,7 @@ pca_server <- function(input, output, session) {
       coord_cartesian(xlim = c(-15, 15)) +            # 모든 PC에서 같은 축 → 상자 너비를 바로 비교
       labs(x = paste0('PC', j, ' score'), y = NULL) +
       pca_theme
-  }) |> bindCache(input$pca_pc)
+  })
 
   output$pca_pc_say <- renderText({
     j <- as.integer(input$pca_pc)
@@ -680,52 +648,54 @@ pca_server <- function(input, output, session) {
   lapply(1:3, function(i) {
     observeEvent(input[[paste0('pca_kclick_', i)]], {
       x <- input[[paste0('pca_kclick_', i)]]$x
-      clicked_K(if (i == 3) results$K_grid[which.min(abs(results$K_grid - x))] else min(max(round(x), 1), K_max))
+      k <- min(max(round(x), 1), K_max)                                   # 클릭한 위치의 K
+      if (i == 3) k <- results$K_grid[which.min(abs(results$K_grid - x))]  # 일치율 그래프는 점이 있는 K로
+      clicked_K(k)
     })
   })
 
-  # K 그래프 세 개 공통 장식: 현재 K(점선 + 보라 라벨), 클릭한 K(검은 라벨), 제목
-  #   value_at(k) = 그 K에서의 값(%),  label_at(k) = 현재 K 라벨 글자
-  k_decorate <- function(p, value_at, label_at, title, subtitle = NULL) {
-    k <- K(); ck <- clicked_K()
+  # K 그래프 세 개 공통 장식: 현재 K(점선 + 보라 라벨), 클릭한 K(흰 점 + 검은 라벨), 제목
+  #   y_now = 현재 K에서의 값, y_click = 클릭한 K에서의 값 (%)
+  add_k_marks <- function(p, y_now, label_now, y_click, title, subtitle = NULL) {
+    k  <- K()
+    ck <- clicked_K()
     p <- p + geom_vline(xintercept = k, linetype = 'dashed') +
-      annotate('label', x = k, y = value_at(k), label = label_at(k), hjust = if (k > K_max * 0.6) 1.1 else -0.1,
+      annotate('label', x = k, y = y_now, label = label_now, hjust = if (k > 200) 1.1 else -0.1,   # 오른쪽 끝이면 왼쪽에 표시
                size = 4, fill = 'white', color = main_color, fontface = 'bold')
     if (ck > 0) {
-      p <- p + annotate('point', x = ck, y = value_at(ck), size = 4, shape = 21, fill = 'white', color = 'black', stroke = 1.5) +
-        annotate('label', x = ck, y = value_at(ck), label = paste0('K = ', ck, ': ', round(value_at(ck), 1), '%'),
-                 vjust = -0.6, hjust = if (ck > K_max * 0.6) 1 else 0, size = 3.9,
-                 fill = '#222222', color = 'white', fontface = 'bold', label.size = 0)
+      p <- p + annotate('point', x = ck, y = y_click, size = 4, shape = 21, fill = 'white', color = 'black', stroke = 1.5) +
+        annotate('label', x = ck, y = y_click, label = paste0('K = ', ck, ': ', round(y_click, 1), '%'),
+                 vjust = -0.6, hjust = if (ck > 200) 1 else 0, size = 3.9, fill = '#222222', color = 'white', fontface = 'bold')
     }
     p + labs(title = title, subtitle = subtitle, x = 'K', y = '%') + pca_theme
   }
+  ck_or_1 <- function() max(clicked_K(), 1)        # 클릭 안 했을 때도 오류 없게
 
   output$pca_cumvar_plot <- renderPlot({
-    kept <- function(k) cumulative_var[k] * 100
-    p <- ggplot(data.frame(K = 1:K_max, v = kept(1:K_max)), aes(K, v)) +
+    kept <- cumulative_var * 100                   # K별 분산 유지 비율 (%)
+    p <- ggplot(data.frame(K = 1:K_max, v = kept[1:K_max]), aes(K, v)) +
       geom_hline(yintercept = c(80, 90), linetype = 'dotted', color = 'grey50') +
       geom_line(color = main_color, linewidth = 1)
-    k_decorate(p, kept, function(k) paste0(round(kept(k), 1), '%'), 'Variance kept')
-  }) |> bindCache(K(), clicked_K())
+    add_k_marks(p, kept[K()], paste0(round(kept[K()], 1), '%'), kept[ck_or_1()], 'Variance kept')
+  })
 
   output$pca_error_plot <- renderPlot({
-    left_out <- function(k) (1 - cumulative_var[k]) * 100
+    left_out <- (1 - cumulative_var) * 100         # K별 재구성 오차 = 버린 분산 (%)
     p <- ggplot() +
-      geom_line(data = data.frame(K = 1:K_max, v = left_out(1:K_max)), aes(K, v), color = 'grey60', linewidth = 1) +
+      geom_line(data = data.frame(K = 1:K_max, v = left_out[1:K_max]), aes(K, v), color = 'grey60', linewidth = 1) +
       geom_point(data = data.frame(K = results$K_grid, v = results$rebuild_err * 100), aes(K, v), color = main_color, size = 2.2)
-    k_decorate(p, left_out, function(k) paste0(round(left_out(k), 1), '%'),
-               'Rebuild error', 'dots: measured, line: 100% - variance kept')
-  }) |> bindCache(K(), clicked_K())
+    add_k_marks(p, left_out[K()], paste0(round(left_out[K()], 1), '%'), left_out[ck_or_1()],
+                'Rebuild error', 'dots: measured, line: 100% - variance kept')
+  })
 
   output$pca_rate_plot <- renderPlot({
-    rate <- function(k) match_rate_at(k) * 100
     p <- ggplot(data.frame(K = results$K_grid, v = results$match_rate * 100), aes(K, v)) +
       geom_hline(yintercept = results$pixel_rate * 100, linetype = 'dotted') +
       annotate('text', x = K_max, y = results$pixel_rate * 100, label = 'all pixels', hjust = 1, vjust = 1.5, size = 3.8) +
       geom_line(color = main_color, linewidth = 1) +
       geom_point(color = main_color, size = 2)
-    k_decorate(p, rate, rate_text, 'Best match same category')
-  }) |> bindCache(K(), clicked_K())
+    add_k_marks(p, match_rate_at(K()) * 100, rate_text(K()), match_rate_at(ck_or_1()) * 100, 'Best match same category')
+  })
 
   output$pca_k_say <- renderText({
     paste0('Rebuild error = variance left out, so the dots sit on the line. The match rate stops rising at about K = ',
@@ -739,7 +709,7 @@ pca_server <- function(input, output, session) {
       geom_point(position = position_jitter(height = 0.22, width = 0, seed = 1), color = main_color, alpha = 0.2, size = 0.9) +
       geom_text(data = lab, aes(x = max(strip_df$value), y = direction, label = label), hjust = 1, vjust = -1.8, size = 3.8) +
       labs(x = 'Score', y = NULL) + pca_theme
-  }) |> bindCache('strip')
+  })
 
   # 같은 디자인을 K = 3, 10, 추천 K, 300으로 검색
   output$pca_kmatch_plot <- renderPlot({
@@ -751,7 +721,7 @@ pca_server <- function(input, output, session) {
       m <- find_matches(s[1:k], exclude = start()$id, n = 1)
       show_shoe(read_catalogue_shoe(m$id), paste0('#', m$id, ' ', m$category), highlight = TRUE, cex = 0.95)
     }
-  }) |> bindCache(start()$key, slider_sd())
+  })
 
   # -------------------------------------------------------------------
   # 3-8. 패널 D: Where PCA struggles
@@ -767,7 +737,7 @@ pca_server <- function(input, output, session) {
     show_shoe(read_catalogue_shoe(before$id), paste0('Best match\n#', before$id, ' ', before$category), cex = 1)
     show_shoe(changed, transform_labels[[type]], cex = 1)
     show_shoe(read_catalogue_shoe(after$id), paste0('Best match now\n#', after$id, ' ', after$category), cex = 1)
-  }) |> bindCache(design_key(), input$pca_transform)
+  })
 
   output$pca_robust_cards <- renderUI({
     type <- input$pca_transform
