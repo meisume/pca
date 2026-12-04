@@ -580,11 +580,13 @@ pca_server <- function(input, output, session) {
     show_symbol('->', cex = 1.4)
     par(mar = c(3.5, 3, 3, 0.5))
     k  <- length(sq)
-    bp <- barplot(sq, col = main_color, border = NA, las = 1, cex.axis = 0.8,
+    bp <- barplot(sq, col = main_color, border = NA, space = 0.35, las = 1, cex.axis = 0.8,
                   main = bquote((difference)^2 ~ 'on each PC'), cex.main = 1)
-    show_at <- unique(c(1, k))                               # 첫 PC와 마지막 PC만 이름 표시
-    axis(1, at = bp[show_at], labels = paste0('PC', show_at), tick = FALSE, cex.axis = 0.8, line = -0.6)
-    mtext(paste0('PCs 1 to ', k), side = 1, line = 2, cex = 0.7, col = 'grey40')
+    # PC 번호: 1~5와 마지막 PC만 표시, 그 사이는 "..."
+    show_at <- unique(c(seq_len(min(5, k)), k))
+    axis(1, at = bp[show_at], labels = show_at, tick = FALSE, cex.axis = 0.75, line = -0.8, gap.axis = 0)
+    if (k > 6) axis(1, at = mean(bp[c(6, k - 1)]), labels = '...', tick = FALSE, cex.axis = 0.9, line = -0.8)
+    mtext('PC', side = 1, line = 1.6, cex = 0.75, col = 'grey40')
     par(mar = c(0.5, 0.4, 3, 0.4))
     total <- round(sum(sq), 1)
     plot.new()
