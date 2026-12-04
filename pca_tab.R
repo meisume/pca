@@ -351,8 +351,7 @@ pca_ui <- nav_panel(
             'and we find the most similar of 2,000 real shoes. PCA turns every shoe into a few scores, ',
             'so a design is just a set of scores.')),
       div(class = 'pca-card pca-studio', pca_controls, pca_results_ui),
-      accordion(id = 'pca_panels', open = 'A. How it works', multiple = TRUE, panel_A, panel_B, panel_C, panel_D),
-      div(class = 'pca-card', style = 'margin-top: 16px;', strong('Takeaways'), uiOutput('pca_takeaways')))
+      accordion(id = 'pca_panels', open = 'A. How it works', multiple = TRUE, panel_A, panel_B, panel_C, panel_D))
 )
 
 
@@ -751,4 +750,4 @@ pca_server <- function(input, output, session) {
     'PCA compares pixel positions, not shapes, so a small change to a photo can change the best match. Photos work best when taken like the catalogue: white background, side view, toe pointing left.'
   )
 
-
+}
