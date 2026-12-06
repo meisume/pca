@@ -702,7 +702,7 @@ pca_server <- function(input, output, session) {
   output$pca_k_say <- renderText({
     paste0('Rebuild error = variance left out, so the dots sit on the line. The match rate stops rising at about K = ',
            rec_K, ' (', round(match_rate_at(rec_K) * 100), '%), close to using all 4,096 pixels (',
-           round(results$pixel_rate * 100), '%). More PCs mostly add noise.')
+           round(results$pixel_rate * 100), '%). Adding more PCs does not improve the match rate much.')
   })
 
   output$pca_strip_plot <- renderPlot({
@@ -750,7 +750,7 @@ pca_server <- function(input, output, session) {
   })
 
   output$pca_robust_say <- renderText(
-    'PCA compares pixel positions, not shapes, so a small change to a photo can change the best match. Photos work best when taken like the catalogue: white background, side view, toe pointing left.'
+    'Our pixel-based PCA is sensitive to changes in the direction or position of the shoe in the image, so a small change can change the best match. Photos work best when taken like the catalogue: white background, side view, toe pointing left.'
   )
 
 }
